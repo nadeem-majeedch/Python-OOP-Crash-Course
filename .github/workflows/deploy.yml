@@ -1,0 +1,141 @@
+# Deploys the OOP-in-Python course to GitHub Pages.
+#
+# How it works:
+#   1. Every notebook in course/ is converted to a self-contained HTML page.
+#   2. A generated index.html (from README.md) links all lessons together.
+#   3. Links between notebooks are rewritten to .html, and Mermaid diagrams
+#      are wired to the CDN so class/flow diagrams render in the browser.
+#   4. The result is published with the official GitHub Pages actions.
+#
+# One-time repo setting (required):
+#   Settings -> Pages -> "Source": choose **GitHub Actions** (not "Deploy
+#   from a branch"). The site URL is printed in the Actions run summary.
+
+name: Deploy course to GitHub Pages
+
+"on":
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build tools
+        run: pip install nbconvert markdown
+
+      - name: Build the static site
+        run: |
+          set -euo pipefail
+          mkdir -p _site
+          # 1. Convert every notebook to a standalone HTML page
+          for nb in course/*.ipynb; do
+            jupyter nbconvert --to html --output-dir _site "$nb"
+          done
+          # 2. Generate the landing page from the README
+          python - <<'PYEOF'
+          import pathlib
+          import markdown
+
+          readme = pathlib.Path("README.md").read_text(encoding="utf-8")
+          body = markdown.markdown(readme, extensions=["tables", "fenced_code", "sane_lists"])
+          html = f"""<!DOCTYPE html>
+          <html lang="en">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>Object-Oriented Programming in Python</title>
+          <style>
+            body {{ max-width: 900px; margin: 2rem auto; padding: 0 1.5rem;
+                     font-family: -apple-system, Segoe UI, Roboto, sans-serif;
+                     line-height: 1.6; color: #1a1a1a; }}
+            h1, h2, h3 {{ line-height: 1.25; }}
+            table {{ border-collapse: collapse; width: 100%; }}
+            th, td {{ border: 1px solid #ccc; padding: 0.4rem 0.6rem; text-align: left; }}
+            code {{ background: #f4f4f4; padding: 0.1rem 0.3rem; border-radius: 3px; }}
+            pre {{ background: #f4f4f4; padding: 0.8rem; overflow-x: auto; }}
+          </style>
+          </head>
+          <body>
+          {body}
+          </body>
+          </html>"""
+          pathlib.Path("_site/index.html").write_text(html, encoding="utf-8")
+          print("index.html generated")
+          PYEOF
+          # 3. Copy supporting files so README links resolve
+          cp -r course/data _site/data
+          cp LICENSE _site/LICENSE
+          cp requirements.txt _site/requirements.txt
+          # 4. Tell GitHub Pages this is a static site
+          touch _site/.nojekyll
+
+      - name: Post-process HTML (Mermaid + navigation links)
+        run: |
+          python - <<'PYEOF'
+          import pathlib
+          import re
+
+          site = pathlib.Path("_site")
+
+          mermaid_snippet = """<script type="module">
+          import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+          mermaid.initialize({ startOnLoad: false, theme: 'default' });
+          document.querySelectorAll('pre code.language-mermaid, code.language-mermaid').forEach(function (el) {
+            var div = document.createElement('div');
+            div.className = 'mermaid';
+            div.textContent = el.textContent;
+            if (el.closest('pre')) { el.closest('pre').replaceWith(div); } else { el.replaceWith(div); }
+          });
+          mermaid.run();
+          </script>"""
+
+          for html in sorted(site.glob("*.html")):
+              text = html.read_text(encoding="utf-8")
+              # notebook-to-notebook links: 01_...ipynb -> 01_...html
+              text = re.sub(r'(href="[^"]*\.)ipynb(")', r'\1html\2', text)
+              # README links use course/01_...ipynb; notebooks sit at the
+              # site root, so drop the course/ prefix
+              text = re.sub(r'href="course/([^"]+)"', r'href="\1"', text)
+              # back-to-README links -> the landing page
+              text = text.replace('href="../README.md"', 'href="index.html"')
+              text = text.replace('href="README.md"', 'href="index.html"')
+              # render Mermaid diagrams client-side
+              if "</body>" in text:
+                  text = text.replace("</body>", mermaid_snippet + "</body>")
+              else:
+                  text += mermaid_snippet
+              html.write_text(text, encoding="utf-8")
+
+          print("post-processed", len(list(site.glob("*.html"))), "html files")
+          PYEOF
+
+      - name: Upload pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
