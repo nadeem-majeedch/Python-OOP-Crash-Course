@@ -1,5 +1,5 @@
 # Object-Oriented Programming in Python
-### A Complete Classroom-Ready Course for BS Data Science Students
+### A Complete Classroom-Ready Course for Data Science Students
 
 Ten Jupyter notebooks that take students from absolute-beginner OOP concepts to
 professional, Data-Science-oriented object-oriented design — with a full capstone
@@ -13,7 +13,7 @@ project and a final assessment.
 
 ## 🎯 Target audience
 
-BS **Data Science** students who:
+**Data Science** students who:
 
 - know basic Python (variables, loops, conditions, functions, lists, dictionaries, modules);
 - have **limited or no prior OOP knowledge**;
@@ -60,7 +60,7 @@ After the course, students can:
 Each notebook links to the next one at the bottom; the full course map (with a
 Mermaid diagram) is in Notebook 01.
 
-## 🧑‍🏫 Recommended teaching sequence
+## 🧑‍🏫 Recommended sequence
 
 - **Weeks 1–2:** Notebooks 01–02 (core model + encapsulation). Have students
   hand-write every example.
