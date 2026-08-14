@@ -3,6 +3,8 @@
 # Inheritance and Polymorphism
 ### Object-Oriented Programming in Python · Notebook 03
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nadeem-majeedch/Python-OOP-Crash-Course/blob/main/course/03_Inheritance_and_Polymorphism.ipynb)
+
 [← 02 · Classes & Encapsulation](02_Classes_Objects_and_Encapsulation.ipynb) · [04 · Abstraction & Magic Methods →](04_Abstraction_and_Magic_Methods.ipynb) · [Course README](../README.md)
 
 > Prerequisite: Notebooks 01–02 (classes, `self`, `__init__`, encapsulation).

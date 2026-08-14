@@ -25,7 +25,12 @@ BS **Data Science** students who:
 - A way to run Jupyter notebooks:
   - Jupyter Notebook / JupyterLab (`pip install jupyter`), or
   - VS Code with the Jupyter extension, or
-  - Google Colab (upload the notebooks).
+  - Google Colab — click the **Open in Colab** badge at the top of any notebook.
+
+> 🚀 **One-click Colab:** every notebook starts with an interactive
+> [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nadeem-majeedch/Python-OOP-Crash-Course/blob/main/course/01_Introduction_to_OOP.ipynb)
+> badge that opens it in Google Colab with zero setup. Notebooks 08 and 09
+> download their sample data automatically when it is not on disk.
 
 ## 🎓 Learning outcomes
 
@@ -101,6 +106,9 @@ jupyter notebook
 Then open `course/01_Introduction_to_OOP.ipynb` and follow the links. All code
 cells are pre-executed, so GitHub renders every output — but **run each cell
 yourself** (Shift+Enter) to learn.
+
+Prefer a browser? Click the **Open in Colab** badge at the top of any notebook
+on GitHub — it launches the notebook in Google Colab in one click (no installs).
 
 ## 📦 Dependencies
 

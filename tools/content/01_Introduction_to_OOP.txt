@@ -5,6 +5,8 @@
 
 **Notebook 01 · Introduction to OOP**
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nadeem-majeedch/Python-OOP-Crash-Course/blob/main/course/01_Introduction_to_OOP.ipynb)
+
 Welcome! This course teaches **Object-Oriented Programming (OOP) in Python** from absolute
 beginner level to professional practice, with examples taken from **Data Science** throughout.
 You already know Python basics — variables, loops, conditions, functions, lists, dictionaries

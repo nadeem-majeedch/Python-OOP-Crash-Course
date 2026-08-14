@@ -3,6 +3,8 @@
 # SOLID Principles and Design Patterns
 ### Object-Oriented Programming in Python · Notebook 06
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nadeem-majeedch/Python-OOP-Crash-Course/blob/main/course/06_SOLID_and_Design_Patterns.ipynb)
+
 [← 05 · Composition, Dataclasses & Design](05_Composition_Dataclasses_and_Design.ipynb) · [07 · Advanced Python OOP →](07_Advanced_Python_OOP.ipynb) · [Course README](../README.md)
 
 > Prerequisite: Notebook 05 (composition, dependencies, dataclasses, design principles).

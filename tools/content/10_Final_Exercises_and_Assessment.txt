@@ -3,6 +3,8 @@
 # Final Exercises and Assessment
 ### Object-Oriented Programming in Python · Notebook 10
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nadeem-majeedch/Python-OOP-Crash-Course/blob/main/course/10_Final_Exercises_and_Assessment.ipynb)
+
 [← 09 · Capstone Mini-Project](09_OOP_Mini_Project.ipynb) · [Course README](../README.md)
 
 > This notebook is the course finale. It covers everything from Notebooks 01–09.

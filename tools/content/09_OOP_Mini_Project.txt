@@ -3,6 +3,8 @@
 # Capstone Mini-Project — Object-Oriented ML Pipeline
 ### Object-Oriented Programming in Python · Notebook 09
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nadeem-majeedch/Python-OOP-Crash-Course/blob/main/course/09_OOP_Mini_Project.ipynb)
+
 [← 08 · OOP for Data Science](08_OOP_for_Data_Science.ipynb) · [10 · Final Assessment →](10_Final_Exercises_and_Assessment.ipynb) · [Course README](../README.md)
 
 > Prerequisite: Notebooks 01–08. This notebook is the final project: everything is
@@ -89,6 +91,7 @@ import csv
 import math
 import random
 import statistics
+import urllib.request
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -111,14 +114,30 @@ class TrainError(PipelineError):
     """Raised when training fails."""
 
 
+# Where the course CSV lives on GitHub — used when it is not on disk
+# (e.g. the notebook was opened directly in Google Colab).
+DATA_URL = "https://raw.githubusercontent.com/nadeem-majeedch/Python-OOP-Crash-Course/main/course/data/{filename}"
+DATA_FILES = ["house_prices.csv"]
+
+
 def find_data_dir() -> Path:
-    """Locate the course data directory from wherever the kernel runs."""
+    """Locate the course data directory; download it when missing (e.g. Colab)."""
     start = Path.cwd().resolve()
     for directory in [start, *start.parents]:
         for candidate in (directory / "course" / "data", directory / "data"):
             if (candidate / "house_prices.csv").is_file():
                 return candidate
-    raise FileNotFoundError("course data directory (course/data) not found")
+    return download_data(start)
+
+
+def download_data(base: Path) -> Path:
+    """Fetch the course CSVs from GitHub into <base>/course/data (stdlib only)."""
+    target = base / "course" / "data"
+    target.mkdir(parents=True, exist_ok=True)
+    for filename in DATA_FILES:
+        urllib.request.urlretrieve(DATA_URL.format(filename=filename), target / filename)
+    print("Data files downloaded from GitHub into", target)
+    return target
 
 
 DATA_DIR = find_data_dir()
@@ -127,9 +146,10 @@ print("Errors and helpers ready. Data directory:", DATA_DIR)
 ## CELL: md
 
 **Explanation.** One cell, three building blocks: the error family, the path
-helper, and the imports every later cell needs. Building the project this way —
-setup first, classes one at a time — is exactly how you should approach any
-non-trivial codebase.
+helper, and the imports every later cell needs. The helper also downloads the
+CSV from GitHub when it is not on disk, so the notebook works in Colab too.
+Building the project this way — setup first, classes one at a time — is exactly
+how you should approach any non-trivial codebase.
 
 ---
 

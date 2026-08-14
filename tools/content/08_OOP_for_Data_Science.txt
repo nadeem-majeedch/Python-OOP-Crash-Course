@@ -3,6 +3,8 @@
 # OOP for Data Science
 ### Object-Oriented Programming in Python · Notebook 08
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nadeem-majeedch/Python-OOP-Crash-Course/blob/main/course/08_OOP_for_Data_Science.ipynb)
+
 [← 07 · Advanced Python OOP](07_Advanced_Python_OOP.ipynb) · [09 · Capstone Mini-Project →](09_OOP_Mini_Project.ipynb) · [Course README](../README.md)
 
 > Prerequisite: Notebooks 01–07. This notebook applies everything you learned to
@@ -92,17 +94,33 @@ same tested code.
 ## CELL: code
 
 import csv
+import urllib.request
 from pathlib import Path
+
+# Where the course CSVs live on GitHub — used when they are not on disk
+# (e.g. the notebook was opened directly in Google Colab).
+DATA_URL = "https://raw.githubusercontent.com/nadeem-majeedch/Python-OOP-Crash-Course/main/course/data/{filename}"
+DATA_FILES = ["sample_students.csv", "house_prices.csv"]
 
 
 def find_data_dir() -> Path:
-    """Locate the course data directory from wherever the kernel runs."""
+    """Locate the course data directory; download it when missing (e.g. Colab)."""
     start = Path.cwd().resolve()
     for directory in [start, *start.parents]:
         for candidate in (directory / "course" / "data", directory / "data"):
             if (candidate / "sample_students.csv").is_file():
                 return candidate
-    raise FileNotFoundError("course data directory (course/data) not found")
+    return download_data(start)
+
+
+def download_data(base: Path) -> Path:
+    """Fetch the course CSVs from GitHub into <base>/course/data (stdlib only)."""
+    target = base / "course" / "data"
+    target.mkdir(parents=True, exist_ok=True)
+    for filename in DATA_FILES:
+        urllib.request.urlretrieve(DATA_URL.format(filename=filename), target / filename)
+    print("Data files downloaded from GitHub into", target)
+    return target
 
 
 DATA_DIR = find_data_dir()
@@ -111,8 +129,10 @@ print("Data directory:", DATA_DIR)
 ## CELL: md
 
 The helper `find_data_dir()` walks up from the current directory until it finds
-`course/data` — so the same notebook runs from the `course/` folder, the repo root,
-or a subfolder. Now the `Dataset` class itself:
+`course/data`. If the CSVs are not on disk — e.g. the notebook was opened directly
+in Google Colab — it downloads them from the course's GitHub repository, so the
+same notebook runs from the `course/` folder, the repo root, or a fresh Colab
+session. Now the `Dataset` class itself:
 
 ## CELL: code
 
