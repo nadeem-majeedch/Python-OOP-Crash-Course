@@ -1,0 +1,2128 @@
+## CELL: md
+
+# Composition, Dataclasses and Class Design
+### Object-Oriented Programming in Python · Notebook 05
+
+[← 04 · Abstraction & Magic Methods](04_Abstraction_and_Magic_Methods.ipynb) · [06 · SOLID & Design Patterns →](06_SOLID_and_Design_Patterns.ipynb) · [Course README](../README.md)
+
+> Prerequisite: Notebooks 03–04 (inheritance, `super()`, dunder methods).
+
+---
+
+### Learning outcomes for this notebook
+
+After this notebook you will be able to:
+
+- Distinguish **association**, **aggregation** and **composition** between objects.
+- Decide when to use **composition over inheritance** — and why.
+- Model **dependencies** cleanly (dependency injection preview).
+- Write concise, correct data containers with **`@dataclass`**.
+- Type-hint classes and methods so tools can check your code.
+- Apply practical **class design principles** (cohesion, coupling, single responsibility).
+
+---
+
+## Module 5 · Object Relationships, Dataclasses and Design
+
+## 5.1 Object Relationships Overview
+
+### A. Learning Objectives
+
+- Recognise that objects relate to each other in different strengths.
+- Place association, aggregation and composition on the "strength" scale.
+
+### B. Theory
+
+Real programs are webs of objects. The three classic relationships, from weakest
+to strongest:
+
+```mermaid
+flowchart LR
+    A[Association<br/>uses / knows] --> B[Aggregation<br/>has, but parts live on]
+    B --> C[Composition<br/>owns; parts die with the whole]
+```
+
+| Relationship | Meaning | Lifetime | Example |
+|--------------|---------|----------|---------|
+| **Association** | One object *uses* another temporarily | Independent | `Student` uses `Printer` to print |
+| **Aggregation** | One object *has* another, but the part can exist alone | Part outlives whole | `Course` has `Student`s; students continue after the course |
+| **Composition** | One object *owns* another; part cannot exist without whole | Part dies with whole | `Report` owns its `Header`/`Footer` |
+
+The practical difference: **who owns the lifecycle?** In composition the owner
+creates (and destroys) the part; in aggregation the part arrives already-built and
+lives on.
+
+### C. Key Terms
+
+| Term | Meaning |
+|------|---------|
+| **Association** | A "uses-a" link; often a method argument or temporary reference. |
+| **Aggregation** | A "has-a" link with independent lifetimes. |
+| **Composition** | A "has-a" link where the whole owns the parts. |
+| **Lifecycle** | Who creates and destroys an object. |
+
+### D. Syntax — the three shapes
+
+```python
+# Association: used temporarily, e.g. passed to a method
+def print_report(self, printer):   # printer is a temporary dependency
+    printer.print(self.text)
+
+# Aggregation: injected from outside, outlives the container
+class Course:
+    def __init__(self, students):      # students arrive pre-built
+        self.students = students
+
+# Composition: the owner creates its parts
+class Report:
+    def __init__(self):
+        self.header = Header()         # Report creates Header; it dies with Report
+        self.body = Body()
+```
+
+---
+
+## 5.2 Association
+
+### A. Learning Objectives
+
+- Write classes that use other objects temporarily (arguments, returns).
+- Keep association references short-lived and avoid leaks.
+
+### B. Theory
+
+**Association** is the loosest relationship: "this object uses that object for a
+while". Typically the object is passed as a *method argument* or created locally
+inside a method. The used object's lifetime is unrelated to the user's.
+
+### E. Beginner Example
+
+## CELL: code
+
+class Printer:
+    """A printer service. Its lifecycle is independent of whoever uses it."""
+
+    def print_line(self, text):
+        return f"🖨️  {text}"
+
+
+class Student:
+    def __init__(self, name):
+        self.name = name
+
+    def print_grades(self, printer, grades):
+        """The printer is ASSOCIATED with the student only during this call."""
+        lines = [printer.print_line(f"{self.name}: {grade}") for grade in grades]
+        return lines
+
+
+printer = Printer()                 # exists independently
+student = Student("Ayesha")
+
+for line in student.print_grades(printer, ["A", "B+", "A-"]):
+    print(line)
+
+## CELL: md
+
+**Explanation.** `Student` does not *own* the `Printer` — it uses one when needed.
+The printer object exists before and after the call. That is association: a
+temporary "uses" link, often expressed as a method parameter.
+
+### F. Intermediate Example — associations between services
+
+## CELL: code
+
+class Evaluator:
+    """Computes metrics. Knows nothing about who calls it."""
+
+    def accuracy(self, y_true, y_pred):
+        correct = sum(1 for a, b in zip(y_true, y_pred) if a == b)
+        return correct / len(y_true)
+
+
+class ExperimentRunner:
+    """Runs experiments; uses an Evaluator only during evaluation."""
+
+    def __init__(self, experiment_name):
+        self.experiment_name = experiment_name
+
+    def run(self, y_true, y_pred, evaluator):
+        score = evaluator.accuracy(y_true, y_pred)   # association: passed in
+        return f"{self.experiment_name}: accuracy {score:.2f}"
+
+
+runner = ExperimentRunner("exp_001")
+result = runner.run([1, 0, 1, 1], [1, 0, 0, 1], Evaluator())
+print(result)
+
+## CELL: md
+
+**Explanation.** `ExperimentRunner` associates with an `Evaluator` only for the
+duration of `run()`. The evaluator is injected by the caller — no ownership, no
+stored reference. This keeps the two classes decoupled and independently testable.
+
+### G. Expert Example — association with dependency injection
+
+## CELL: code
+
+class Notifier:
+    """Abstract notifier (duck-typed): anything with send() works."""
+
+    def send(self, message: str) -> str:
+        raise NotImplementedError
+
+
+class EmailNotifier(Notifier):
+    def __init__(self, address: str) -> None:
+        self.address = address
+
+    def send(self, message: str) -> str:
+        return f"email to {self.address}: {message}"
+
+
+class TrainingPipeline:
+    """Trains a model; notifies via an injected, associated notifier."""
+
+    def __init__(self, notifier) -> None:
+        # Association: we hold a reference but do NOT own the notifier.
+        self.notifier = notifier
+
+    def run(self, model, X, y) -> str:
+        model.fit(X, y)
+        return self.notifier.send(f"training complete ({model.name})")
+
+
+class SimpleModel:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def fit(self, X, y) -> None:
+        return None
+
+
+pipeline = TrainingPipeline(EmailNotifier("team@example.com"))
+print(pipeline.run(SimpleModel("linear"), [1, 2, 3], [2, 4, 6]))
+
+## CELL: md
+
+**Explanation.** The notifier is *injected* into the pipeline — the pipeline only
+knows "something that can send". Swapping `EmailNotifier` for a `SmsNotifier`
+requires zero changes to `TrainingPipeline`. That is dependency injection, the
+cleanest form of association, and a preview of Notebook 06's DIP.
+
+### I. Common Mistakes
+
+- ❌ Storing temporary collaborators as long-lived attributes when you do not need them.
+- ❌ Letting associated objects outlive their usefulness (memory leaks in big systems).
+- ❌ Hard-coding a concrete class inside a method instead of accepting any
+  duck-typed collaborator.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create `Scanner` (with `scan()`) and `LibraryCheckout` that takes a scanner as a
+method argument to scan a book. Show the scanner exists independently.
+
+**Challenge exercise**
+
+Create a `MetricsReporter` (abstract `report(metrics)`), a `ConsoleReporter` and a
+`FileReporter`. Then an `Experiment` class that associates with a reporter through
+the constructor and uses it in `finish(metrics)`. Run with both reporters.
+
+### K. Quick Review
+
+- Association = "uses" — usually a method argument or injected collaborator.
+- No ownership, no lifecycle coupling.
+- Dependency injection keeps classes decoupled and testable.
+- Keep association references short-lived.
+
+---
+
+## 5.3 Aggregation
+
+### A. Learning Objectives
+
+- Model "has-a" relationships where parts exist independently.
+- Build aggregates by injecting already-existing objects.
+
+### B. Theory
+
+**Aggregation** is "has-a" with *independent lifetimes*: the container holds
+references to objects that were created elsewhere and continue to exist if the
+container is destroyed. Example: a `Department` aggregates `Employee` objects —
+employees keep working if the department is dissolved.
+
+```mermaid
+classDiagram
+    class Department
+    class Employee
+    Department o-- Employee : aggregates
+```
+
+The empty diamond (`o--`) marks aggregation: the part is not owned.
+
+### E. Beginner Example
+
+## CELL: code
+
+class Student:
+    def __init__(self, name, student_id):
+        self.name = name
+        self.student_id = student_id
+
+    def __repr__(self):
+        return f"Student({self.name!r}, {self.student_id!r})"
+
+
+class StudyGroup:
+    """A study group AGGREGATES students.
+
+    The students are injected from outside and keep existing after the group
+    is deleted -- independent lifetimes.
+    """
+
+    def __init__(self, name, students):
+        self.name = name
+        self.students = list(students)   # aggregation: store existing objects
+
+    def members(self):
+        return [s.name for s in self.students]
+
+
+ayesha = Student("Ayesha", "DS-001")
+bilal = Student("Bilal", "DS-002")
+
+group = StudyGroup("Data Wizards", [ayesha, bilal])
+print(group.members())
+
+# Deleting the group does not delete the students:
+del group
+print("Students survive the group:", ayesha, "|", bilal)
+
+## CELL: md
+
+**Explanation.** The students were created *before* the group and are simply
+referenced by it. If the group disappears, the students remain. That independent
+lifetime is what separates aggregation from composition.
+
+### F. Intermediate Example — aggregated parts with shared state
+
+## CELL: code
+
+class Engine:
+    def __init__(self, horsepower):
+        self.horsepower = horsepower
+
+    def __repr__(self):
+        return f"Engine({self.horsepower}hp)"
+
+
+class Garage:
+    """A garage that stores engines AND cars.
+
+    Engines are aggregated (created outside, may be shared). This shows the
+    classic "engine can be moved between cars" modelling question.
+    """
+
+    def __init__(self):
+        self.items = []
+
+    def store(self, item):
+        self.items.append(item)
+
+    def list_items(self):
+        return list(self.items)
+
+
+engine = Engine(120)                 # engine exists on its own
+garage = Garage()
+garage.store(engine)                 # aggregated: garage holds a reference
+garage.store("spare tire")
+
+print("Garage contents:", garage.list_items())
+print("Engine still exists:", engine)
+
+## CELL: md
+
+**Explanation.** The `Engine` is a *shared resource*: it lives independently and can
+be handed to different containers over time. Aggregation models "the part exists
+without the whole" — vital for shared resources like database connections, model
+registries or tokenizers.
+
+### G. Expert Example — aggregation in a Data Science context
+
+## CELL: code
+
+class Dataset:
+    """A dataset object (simplified for this notebook)."""
+
+    def __init__(self, name: str, rows: list[dict]) -> None:
+        self.name = name
+        self.rows = rows
+
+    def __repr__(self) -> str:
+        return f"Dataset({self.name!r}, rows={len(self.rows)})"
+
+
+class ExperimentRegistry:
+    """An experiment log AGGREGATES datasets and results.
+
+    The datasets are injected (they exist independently, e.g. loaded from
+    files) and the registry merely keeps references for reporting.
+    """
+
+    def __init__(self) -> None:
+        self.entries: list[tuple[str, object]] = []
+
+    def log(self, label: str, item: object) -> None:
+        self.entries.append((label, item))
+
+    def summary(self) -> str:
+        return "\n".join(f"{label}: {item!r}" for label, item in self.entries)
+
+
+raw = Dataset("house_prices", [{"sqft": 1200}, {"sqft": 1500}])
+clean = Dataset("house_prices_clean", [{"sqft": 1200.0}, {"sqft": 1500.0}])
+
+registry = ExperimentRegistry()
+registry.log("raw", raw)
+registry.log("clean", clean)
+print(registry.summary())
+print("Datasets outlive the registry:", raw, "|", clean)
+
+## CELL: md
+
+**Explanation.** The registry aggregates datasets — they are created by loaders
+elsewhere and outlive the registry. If you `del registry`, the datasets remain.
+This models the real workflow where cleaning/preprocessing objects persist
+independently of experiment bookkeeping.
+
+### I. Common Mistakes
+
+- ❌ Copying the objects in the constructor (`list(students)` copies *references*,
+  not objects — fine; but `copy.deepcopy` would break aggregation semantics).
+- ❌ Destroying parts when the whole is deleted (that is composition's job).
+- ❌ Confusing "aggregation" with "composition" in diagrams — check lifetimes.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create `Author` and `Book` classes where `Book.__init__(title, author)` stores the
+injected `Author`. Show the author survives deleting the book.
+
+**Challenge exercise**
+
+Create `Playlist` aggregating `Song` objects (injected), with `add`, `remove`,
+`__len__` and `__str__`. Demonstrate a song being in two playlists at once
+(shared, independent part).
+
+### K. Quick Review
+
+- Aggregation = "has-a" with independent lifetimes.
+- Parts are injected from outside, not created inside.
+- Deleting the container leaves parts alive.
+- Great for shared resources and injected collaborators.
+- In UML: empty diamond `o--`.
+
+---
+
+## 5.4 Composition
+
+### A. Learning Objectives
+
+- Model "owns-a" relationships where the whole creates and destroys parts.
+- Show how composition guarantees a consistent internal structure.
+
+### B. Theory
+
+**Composition** is the strongest "has-a" relationship: the container **owns** its
+parts. It creates them in its constructor and they cease to exist with it. If the
+container is deleted, its parts go with it.
+
+```mermaid
+classDiagram
+    class House
+    class Room
+    House *-- Room : composes
+```
+
+The filled diamond (`*--`) marks composition. "A house is composed of rooms."
+
+### E. Beginner Example
+
+## CELL: code
+
+class Room:
+    def __init__(self, name):
+        self.name = name
+
+    def __repr__(self):
+        return f"Room({self.name!r})"
+
+
+class House:
+    """A house COMPOSES its rooms: it creates them and they die with it."""
+
+    def __init__(self, address, room_names):
+        self.address = address
+        self.rooms = [Room(name) for name in room_names]   # House creates the rooms
+
+    def describe(self):
+        rooms = ", ".join(room.name for room in self.rooms)
+        return f"{self.address}: {rooms}"
+
+
+house = House("12 Data Street", ["kitchen", "living room", "study"])
+print(house.describe())
+
+# The rooms only exist inside the house:
+print("Rooms exist via the house:", house.rooms)
+
+## CELL: md
+
+**Explanation.** `House` builds its own `Room` objects. There is no way to have a
+`Room` of this house outside the house — the rooms are owned. If the `House` object
+is garbage-collected, its rooms go with it. Ownership = composition.
+
+### F. Intermediate Example — parts with behaviour
+
+## CELL: code
+
+class Header:
+    def __init__(self, title):
+        self.title = title
+
+    def render(self):
+        return f"== {self.title} =="
+
+
+class Body:
+    def __init__(self, lines):
+        self.lines = list(lines)
+
+    def render(self):
+        return "\n".join(self.lines)
+
+
+class Footer:
+    def render(self):
+        return "-" * 20
+
+
+class Report:
+    """A report COMPOSES its header, body and footer."""
+
+    def __init__(self, title, lines):
+        # The parts are created here: they belong to this report.
+        self.header = Header(title)
+        self.body = Body(lines)
+        self.footer = Footer()
+
+    def render(self):
+        return "\n".join([
+            self.header.render(),
+            self.body.render(),
+            self.footer.render(),
+        ])
+
+
+report = Report("Q3 Results", ["Revenue up 12%", "Costs down 4%"])
+print(report.render())
+print("Parts are reachable only through the report:", report.header)
+
+## CELL: md
+
+**Explanation.** `Header`, `Body` and `Footer` have no reason to exist outside a
+`Report` — the report creates them in its constructor. All report logic lives in
+one place, and the report always has a complete, consistent structure.
+
+### G. Expert Example — composition for a robust ML pipeline step
+
+## CELL: code
+
+class Cleaner:
+    """A preprocessing step. Part of the pipeline's composition."""
+
+    def __init__(self, required_columns: list[str]) -> None:
+        self.required_columns = required_columns
+
+    def apply(self, rows: list[dict]) -> list[dict]:
+        return [r for r in rows if all(r.get(c) is not None for c in self.required_columns)]
+
+
+class Scaler:
+    """Min-max scaler. Learns bounds during fit, applies during transform."""
+
+    def __init__(self, column: str) -> None:
+        self.column = column
+        self._lo: float | None = None
+        self._hi: float | None = None
+
+    def fit(self, rows: list[dict]) -> None:
+        values = [r[self.column] for r in rows]
+        self._lo, self._hi = min(values), max(values)
+
+    def apply(self, rows: list[dict]) -> list[dict]:
+        out = []
+        for row in rows:
+            row = dict(row)
+            row[self.column] = (row[self.column] - self._lo) / (self._hi - self._lo)
+            out.append(row)
+        return out
+
+
+class Pipeline:
+    """An ML preprocessing pipeline COMPOSES its steps.
+
+    The pipeline owns its steps: they are constructed inside, kept in order,
+    and never exist independently. This guarantees the steps always run in
+    the exact order the pipeline defines.
+    """
+
+    def __init__(self) -> None:
+        self.steps = [
+            Cleaner(["sqft", "price"]),
+            Scaler("sqft"),
+        ]
+
+    def run(self, rows: list[dict]) -> list[dict]:
+        current = rows
+        for step in self.steps:
+            if hasattr(step, "fit"):      # fit-able steps learn before applying
+                step.fit(current)
+            current = step.apply(current)
+        return current
+
+
+raw = [
+    {"sqft": 1200, "price": 200_000},
+    {"sqft": 800, "price": None},      # dropped by the cleaner
+    {"sqft": 1600, "price": 300_000},
+]
+pipeline = Pipeline()
+out = pipeline.run(raw)
+print(out)
+
+## CELL: md
+
+**Explanation.** The pipeline *owns* its steps — the composition guarantees a fixed,
+valid order and removes any chance of calling a step with missing state. Steps are
+small, focused objects; the pipeline coordinates them. This is the exact structure
+Notebooks 08 and 09 generalise.
+
+### I. Common Mistakes
+
+- ❌ Mixing composition with aggregation: creating parts inside *and* outside.
+- ❌ Letting parts escape (`return self.header`) and then being surprised by coupling.
+- ❌ Composing too deeply (a pipeline of pipelines of pipelines...) — keep it readable.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create `Screen` (resolution) and `Phone` whose constructor creates its own `Screen`.
+Show `phone.screen` exists but there is no standalone screen object.
+
+**Challenge exercise**
+
+Create `Document` composing `Title`, `Paragraph` and `Table` parts (each with
+`render()`), and a `render()` that joins them. Compose three paragraphs and one
+table, then render.
+
+### K. Quick Review
+
+- Composition = "owns-a": the container creates its parts.
+- Parts die with the container.
+- Composition gives consistent, complete internal structure.
+- In UML: filled diamond `*--`.
+- Prefer composition for parts that make no sense alone.
+
+---
+
+## 5.5 Composition vs Inheritance
+
+### A. Learning Objectives
+
+- Decide between "is-a" (inheritance) and "has-a" (composition).
+- Apply the guideline: *prefer composition over inheritance* — with reasons.
+
+### B. Theory
+
+Both inheritance and composition let you reuse code. The difference is the
+relationship:
+
+| | Inheritance | Composition |
+|---|---|---|
+| Relationship | "is-a" | "has-a" |
+| Coupling | Tight (child depends on parent internals) | Loose (parts are independent) |
+| Change ripple | Parent change affects all children | Parts can be swapped freely |
+| Multiple reuse | Fragile (multiple inheritance) | Easy (any number of parts) |
+| Best for | Clear hierarchies with shared contracts | Flexible, evolving systems |
+
+**Favour composition over inheritance** because it keeps classes small, decoupled
+and easily testable. Inheritance is still right when there is a *genuine* "is-a"
+relationship and a stable contract (abstract bases from Notebook 04).
+
+### E. Beginner Example — the classic trap
+
+## CELL: code
+
+# BAD: modelling "a car has a horn" as inheritance
+class Horn:
+    def honk(self):
+        return "Beep beep!"
+
+
+class Car(Horn):          # A car is NOT a horn!
+    def drive(self):
+        return "driving"
+
+
+car = Car()
+print(car.honk(), car.drive())
+
+## CELL: md
+
+**Explanation.** It *works*, but it is wrong: `Car` is not a kind of `Horn`.
+Inheritance here creates a nonsense hierarchy, and a car can have only one "parent".
+The same logic, done properly with composition:
+
+## CELL: code
+
+class Horn:
+    def honk(self):
+        return "Beep beep!"
+
+
+class Car:
+    def __init__(self, horn=None):
+        self.horn = horn or Horn()   # composition: the car HAS a horn
+
+    def drive(self):
+        return "driving"
+
+
+car = Car()
+print(car.horn.honk(), car.drive())     # the car USES its horn part
+print("Car has-a Horn:", isinstance(car.horn, Horn))
+
+## CELL: md
+
+**Explanation.** Now `Car` *has* a horn (composition). The horn can be swapped,
+tested alone, or shared — and the car is still just a car. Prefer this whenever
+the relationship is "has" rather than "is".
+
+### F. Intermediate Example — swapping parts, not hierarchies
+
+## CELL: code
+
+class LoudEngine:
+    def sound(self):
+        return "VROOM!"
+
+
+class QuietEngine:
+    def sound(self):
+        return "whirr"
+
+
+class ElectricMotor:
+    def sound(self):
+        return "...silence..."
+
+
+class Car:
+    """A car whose engine is a swappable part (composition)."""
+
+    def __init__(self, engine):
+        self.engine = engine          # any object with sound() works
+
+    def start(self):
+        return f"The car goes {self.engine.sound()}"
+
+
+car = Car(LoudEngine())
+print(car.start())
+
+car.engine = ElectricMotor()          # swap the part at runtime
+print(car.start())
+
+## CELL: md
+
+**Explanation.** With inheritance you would need `LoudCar`, `QuietCar`,
+`ElectricCar` — a class explosion. With composition you have one `Car` and three
+swappable engine objects. Adding a fourth engine type changes nothing in `Car`.
+
+### G. Expert Example — composition with dependency injection (ML style)
+
+## CELL: code
+
+class Optimizer:
+    """A learning-rate schedule (a swappable strategy)."""
+
+    def __init__(self, learning_rate: float = 0.1) -> None:
+        self.learning_rate = learning_rate
+
+    def step(self, epoch: int) -> float:
+        return self.learning_rate / (1 + 0.1 * epoch)
+
+
+class ModelTrainer:
+    """Trains a model using an injected optimizer and loss function.
+
+    Composition + dependency injection: the trainer does not care which
+    optimizer or loss it gets, as long as they expose step() and compute().
+    """
+
+    def __init__(self, model, optimizer, loss) -> None:
+        self.model = model
+        self.optimizer = optimizer
+        self.loss = loss
+
+    def train(self, X, y, epochs: int = 5) -> list[float]:
+        history = []
+        for epoch in range(epochs):
+            lr = self.optimizer.step(epoch)
+            loss_value = self.loss.compute(X, y, self.model)
+            history.append(round(loss_value, 4))
+        return history
+
+
+class SimpleModel:
+    def __init__(self) -> None:
+        self.weights = 1.0
+
+    def __repr__(self) -> str:
+        return f"SimpleModel(weights={self.weights})"
+
+
+class MSE:
+    def compute(self, X, y, model) -> float:
+        return sum((yi - model.weights * x) ** 2 for x, yi in zip(X, y)) / len(X)
+
+
+class AbsoluteError:
+    def compute(self, X, y, model) -> float:
+        return sum(abs(yi - model.weights * x) for x, yi in zip(X, y)) / len(X)
+
+
+X = [1, 2, 3, 4]
+y = [2, 4, 6, 8]
+
+for loss in [MSE(), AbsoluteError()]:
+    trainer = ModelTrainer(SimpleModel(), Optimizer(0.1), loss)
+    print(type(loss).__name__, "->", trainer.train(X, y))
+
+## CELL: md
+
+**Explanation.** The trainer *composes* model + optimizer + loss, all injected. Swap
+any part and the trainer code never changes. This is exactly how serious ML
+frameworks are structured — and the reason composition beats inheritance for
+flexible behaviour.
+
+### I. Common Mistakes
+
+- ❌ Using inheritance for "has-a" relationships.
+- ❌ Building class explosions (a subclass per combination of options).
+- ❌ Assuming composition is always better — stable "is-a" contracts still deserve
+  inheritance (abstract bases).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Refactor a `Dog` class that (wrongly) inherits from `Tail` so that `Dog` composes
+a `Tail` instead. Show both versions and explain which is better.
+
+**Challenge exercise**
+
+Model a `Robot` that can have a `Gripper` or `Welder` tool (both with `use()`),
+swapped at runtime via composition. Compare with what the inheritance version
+would require.
+
+### K. Quick Review
+
+- Inheritance = "is-a"; composition = "has-a".
+- Prefer composition: looser coupling, easier swapping and testing.
+- Inheritance suits stable contracts (abstract bases).
+- Avoid class explosions — compose instead.
+- Compose small, focused parts into larger systems.
+
+---
+
+## 5.6 Dependency Relationships
+
+### A. Learning Objectives
+
+- Recognise a *dependency*: class A needs class B to do its job.
+- Keep dependencies narrow, explicit and injectable.
+
+### B. Theory
+
+A **dependency** exists whenever one class uses another — as a parameter, return
+value, or collaborator. Dependencies are unavoidable; the skill is managing them:
+
+1. **Depend on interfaces, not implementations** — accept duck-typed objects.
+2. **Inject dependencies** (constructor/method arguments) instead of building them inside.
+3. **Keep dependencies one-way** — avoid circular imports and references.
+
+### E. Beginner Example
+
+## CELL: code
+
+class FileStorage:
+    """A storage backend. The pipeline depends on it."""
+
+    def save(self, name, content):
+        return f"saved {name} ({len(content)} chars)"
+
+
+class ReportSaver:
+    def __init__(self, storage):
+        # Dependency injected -- ReportSaver does not create its own storage.
+        self.storage = storage
+
+    def save_report(self, report_name, content):
+        return self.storage.save(report_name, content)
+
+
+storage = FileStorage()
+saver = ReportSaver(storage)          # inject the dependency
+print(saver.save_report("daily.txt", "data goes here"))
+
+## CELL: md
+
+**Explanation.** `ReportSaver` *depends on* a storage object, but it never builds
+one — it receives it. That single choice makes `ReportSaver` testable with a fake
+storage and reusable with any backend.
+
+### F. Intermediate Example — swapping dependencies
+
+## CELL: code
+
+class ConsoleLogger:
+    def log(self, message):
+        return f"[console] {message}"
+
+
+class FileLogger:
+    def __init__(self, filename):
+        self.filename = filename
+
+    def log(self, message):
+        return f"[file {self.filename}] {message}"
+
+
+class Trainer:
+    """A trainer that depends on a logger -- any logger with .log()."""
+
+    def __init__(self, logger):
+        self.logger = logger
+
+    def train(self, epochs):
+        messages = []
+        for epoch in range(1, epochs + 1):
+            messages.append(self.logger.log(f"epoch {epoch} done"))
+        return messages
+
+
+for logger in [ConsoleLogger(), FileLogger("train.log")]:
+    print(Trainer(logger).train(2))
+
+## CELL: md
+
+**Explanation.** The trainer depends on "something with a `log()` method" — the
+dependency is on the *interface*, not on a specific class. Swapping the logger
+requires no changes to `Trainer`. This is dependency inversion in miniature
+(full treatment in Notebook 06, DIP).
+
+### G. Expert Example — dependency graph kept clean
+
+## CELL: code
+
+# Clean one-way dependencies: Report -> (DataSource, Formatter)
+# Neither DataSource nor Formatter knows about Report.
+
+class DataSource:
+    """Provides rows. No knowledge of reports."""
+
+    def fetch(self) -> list[dict]:
+        return [{"metric": "accuracy", "value": 0.92},
+                {"metric": "f1", "value": 0.88}]
+
+
+class Formatter:
+    """Renders rows as text. No knowledge of reports."""
+
+    def format(self, rows: list[dict]) -> str:
+        return "\n".join(f"{r['metric']}: {r['value']}" for r in rows)
+
+
+class Report:
+    """The only class that knows about both collaborators."""
+
+    def __init__(self, title: str, source: DataSource, formatter: Formatter) -> None:
+        self.title = title
+        self.source = source
+        self.formatter = formatter
+
+    def render(self) -> str:
+        rows = self.source.fetch()
+        body = self.formatter.format(rows)
+        return f"== {self.title} ==\n{body}"
+
+
+report = Report("Weekly Metrics", DataSource(), Formatter())
+print(report.render())
+
+## CELL: md
+
+**Explanation.** The dependency graph is a clean tree: `Report` → `DataSource` and
+`Report` → `Formatter`; the parts know nothing about each other. In big projects,
+drawing your dependency graph this way reveals cycles and lets you test each class
+in isolation.
+
+### I. Common Mistakes
+
+- ❌ Circular imports (`a.py` imports `b.py` which imports `a.py`).
+- ❌ Building dependencies inside constructors (harder to test, harder to swap).
+- ❌ Depending on concrete classes when duck-typed interfaces would do.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create `Database` (with `query()`) and `AnalyticsService` that receives the
+database in its constructor. Show a fake database works too (duck typing).
+
+**Challenge exercise**
+
+Draw (in a Markdown cell) the dependency graph for: `Pipeline` depends on
+`Preprocessor` and `Model`; `Preprocessor` depends on `Cleaner`; `Model` depends
+on `Optimizer`. Then implement the classes so dependencies are injected.
+
+### K. Quick Review
+
+- A dependency = one class needs another to work.
+- Inject dependencies (pass them in) instead of creating them inside.
+- Depend on interfaces (methods), not concrete classes.
+- Keep the dependency graph acyclic and one-way.
+- Clean dependencies = testable, swappable code.
+
+---
+
+## 5.7 Dataclasses with `@dataclass`
+
+### A. Learning Objectives
+
+- Replace boilerplate data classes with `@dataclass`.
+- Use fields, defaults, `field(default_factory=...)`, and generated methods.
+- Choose frozen dataclasses for immutable value objects.
+
+### B. Theory
+
+A **dataclass** is a class whose main job is *holding data*. `@dataclass` reads
+your annotations and generates for you:
+
+- `__init__`
+- `__repr__`
+- `__eq__`
+- (optionally) `__lt__` with `order=True`, `__hash__` with `frozen=True`
+
+That is the entire boilerplate from Notebook 04's value objects — for free.
+
+```python
+from dataclasses import dataclass
+
+@dataclass
+class Point:
+    x: float
+    y: float
+    label: str = "origin"        # default value
+```
+
+Two important field tools:
+
+- `field(default_factory=list)` — mutable defaults must use a factory, never `[]`.
+- `@dataclass(frozen=True)` — makes instances immutable (and hashable).
+
+### E. Beginner Example
+
+## CELL: code
+
+from dataclasses import dataclass
+
+
+@dataclass
+class Student:
+    """A student record. __init__, __repr__ and __eq__ come free."""
+
+    name: str
+    student_id: str
+    gpa: float = 0.0
+
+
+s1 = Student("Ayesha", "DS-001", 3.8)
+s2 = Student("Ayesha", "DS-001", 3.8)
+s3 = Student("Bilal", "DS-002")
+
+print(s1)                    # clean repr -- no __repr__ written by hand
+print("s1 == s2:", s1 == s2) # value equality -- no __eq__ written by hand
+print(s3.gpa)                # default applied
+
+## CELL: md
+
+**Explanation.** Three methods (`__init__`, `__repr__`, `__eq__`) were generated
+from the annotations alone. Compare this with the hand-written versions in
+Notebook 04 — dataclasses remove the boilerplate and the risk of typos.
+
+### F. Intermediate Example — mutable defaults and nested dataclasses
+
+## CELL: code
+
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Feature:
+    """A single feature definition."""
+
+    name: str
+    dtype: str = "float"
+
+
+@dataclass
+class DatasetSpec:
+    """A dataset specification with an ordered list of features.
+
+    field(default_factory=list) is REQUIRED: a bare `= []` would be shared
+    by every DatasetSpec object.
+    """
+
+    name: str
+    features: list[Feature] = field(default_factory=list)
+    rows: int = 0
+
+
+spec1 = DatasetSpec("housing", [Feature("sqft"), Feature("bedrooms", "int")], 500)
+spec2 = DatasetSpec("titanic")        # empty features, default rows=0
+
+print(spec1)
+print(spec2)
+print("Independent lists:", spec1.features is not spec2.features)
+
+## CELL: md
+
+**Explanation.** `field(default_factory=list)` gives each instance its own fresh
+list. Nested dataclasses (`Feature` inside `DatasetSpec`) compose naturally, and
+the repr shows the whole tree — a huge debugging win.
+
+### G. Expert Example — frozen dataclasses for configuration
+
+## CELL: code
+
+from dataclasses import dataclass, field, FrozenInstanceError
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    """Immutable model configuration.
+
+    frozen=True makes the object hashable and unchangeable -- ideal for
+    experiment tracking, dict keys, and caching.
+    """
+
+    name: str
+    learning_rate: float = 0.01
+    epochs: int = 100
+    hidden_sizes: tuple[int, ...] = (64, 32)   # tuple: hashable
+    seed: int | None = None
+
+
+@dataclass
+class ExperimentResult:
+    """A result record: mutable, so metrics can be attached as they arrive."""
+
+    config: ModelConfig
+    accuracy: float = 0.0
+    notes: str = ""
+
+
+config = ModelConfig("mlp", learning_rate=0.05, seed=42)
+result = ExperimentResult(config)
+result.accuracy = 0.93
+result.notes = "early stopping worked"
+
+print(result)
+print("Config hashable:", hash(config) == hash(ModelConfig("mlp", 0.05, 100, (64, 32), 42)))
+
+try:
+    config.epochs = 200        # frozen: assignment fails
+except FrozenInstanceError as error:
+    print("Frozen:", error)
+
+## CELL: md
+
+**Explanation.** `ModelConfig` is frozen: a config cannot be mutated mid-run, which
+protects experiment reproducibility. Because frozen dataclasses are hashable, you
+can use configs as dict keys or dedupe experiments — exactly what Notebook 09's
+`ExperimentTracker` does.
+
+### I. Common Mistakes
+
+- ❌ Using `= []` or `= {}` as defaults (shared mutable state) — use `field(default_factory=...)`.
+- ❌ Forgetting that frozen dataclasses still allow *mutable contents* (a frozen
+  object containing a list can still have the list mutated).
+- ❌ Using dataclasses for classes with real behaviour and invariants — dataclasses
+  are for data; put logic in the class as methods, but consider whether a plain
+  class with properties is better.
+- ❌ Forgetting `from dataclasses import dataclass, field`.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `@dataclass` `Movie` with `title: str`, `year: int`, `rating: float = 0.0`.
+Build two equal movies, verify `==`, and print the repr.
+
+**Challenge exercise**
+
+Create `@dataclass` `OrderLine(product: str, quantity: int, price: float)` with a
+read-only `total` property, and `@dataclass` `Order` holding `lines: list[OrderLine]`
+via `default_factory`. Compute the order total.
+
+### K. Quick Review
+
+- `@dataclass` generates `__init__`, `__repr__`, `__eq__` from annotations.
+- Mutable defaults need `field(default_factory=...)`.
+- `frozen=True` gives immutability and hashability.
+- Dataclasses compose (nested dataclasses) cleanly.
+- Perfect for configs, records, specs and experiment results.
+
+---
+
+## 5.8 Type Hints in OOP
+
+### A. Learning Objectives
+
+- Annotate attributes, parameters and returns in classes.
+- Use `Optional`, `list[...]`, `dict[...]`, `tuple[...]` and `Self`.
+- Explain that hints are checked by tools (`mypy`), not enforced by Python.
+
+### B. Theory
+
+**Type hints** declare the expected types. Python ignores them at runtime, but:
+
+- **Editors** autocomplete and flag mistakes as you type.
+- **Mypy/pyright** catch whole classes of bugs offline.
+- **Readers** understand the contract without reading the implementation.
+
+In classes you annotate:
+
+```python
+class Account:
+    balance: float                 # attribute annotation
+
+    def __init__(self, owner: str, balance: float = 0.0) -> None:
+        self.owner = owner
+        self.balance = balance
+
+    def deposit(self, amount: float) -> float:
+        self.balance += amount
+        return self.balance
+```
+
+### E. Beginner Example
+
+## CELL: code
+
+class Student:
+    """A student with typed attributes."""
+
+    name: str
+    gpa: float
+    courses: list[str]          # hint: a list of strings
+
+    def __init__(self, name: str, gpa: float = 0.0) -> None:
+        self.name = name
+        self.gpa = gpa
+        self.courses = []
+
+    def add_course(self, course: str) -> None:
+        """Return None -- annotating this documents that fact."""
+        self.courses.append(course)
+
+    def report(self) -> str:
+        return f"{self.name} (gpa {self.gpa}) takes {len(self.courses)} courses"
+
+
+s = Student("Ayesha", 3.8)
+s.add_course("DS101")
+s.add_course("ML201")
+print(s.report())
+
+## CELL: md
+
+**Explanation.** Every public signature says what it expects and returns. `-> None`
+documents that `add_course` mutates instead of returning a value. Hints turn the
+signature into documentation that tools can verify.
+
+### F. Intermediate Example — Optional and container hints
+
+## CELL: code
+
+from typing import Optional
+
+
+class ModelRun:
+    """A model run. Some fields may be absent until training finishes."""
+
+    def __init__(
+        self,
+        model_name: str,
+        config: Optional[dict[str, object]] = None,
+    ) -> None:
+        self.model_name = model_name
+        self.config = config or {}
+        self.accuracy: Optional[float] = None      # set later by evaluate()
+
+    def set_accuracy(self, value: float) -> None:
+        self.accuracy = value
+
+    def summary(self) -> str:
+        acc = f"{self.accuracy:.3f}" if self.accuracy is not None else "not evaluated"
+        return f"{self.model_name}: {acc}"
+
+
+run = ModelRun("random_forest", {"n_estimators": 100})
+print(run.summary())
+run.set_accuracy(0.921)
+print(run.summary())
+
+## CELL: md
+
+**Explanation.** `Optional[float]` says "either a float or None" — exactly the
+"not set yet" state. `dict[str, object]` documents config keys map to arbitrary
+values. Annotating the *absence* of a value is just as valuable as annotating its
+presence.
+
+### G. Expert Example — Self, TypeAlias and protocol-style annotations
+
+## CELL: code
+
+from typing import Self
+
+
+class Builder:
+    """A fluent builder that returns itself -- annotated with Self."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.settings: dict[str, object] = {}
+
+    def with_setting(self, key: str, value: object) -> Self:
+        """Return self, typed as the *current* class (Self)."""
+        self.settings[key] = value
+        return self
+
+    def build(self) -> "Builder":
+        return self
+
+    def __repr__(self) -> str:
+        return f"Builder(name={self.name!r}, settings={self.settings!r})"
+
+
+builder = Builder("pipeline").with_setting("clean", True).with_setting("scale", "minmax")
+print(builder)
+
+
+class PipelineBuilder(Builder):
+    """A subclass: with_setting returns PipelineBuilder thanks to Self."""
+
+
+pb = PipelineBuilder("ml").with_setting("epochs", 50)
+print(type(pb).__name__, "->", pb)
+
+## CELL: md
+
+**Explanation.** `Self` (Python 3.11+) annotates methods that return an instance of
+the *current* class — so fluent chains keep their type when subclassed. The modern
+syntax `list[str]`, `dict[str, object]` needs no `typing.List` imports. Tools like
+mypy can now verify the whole chain statically.
+
+### I. Common Mistakes
+
+- ❌ Confusing hints with enforcement — Python will happily pass an `int` where a
+  `str` is hinted; run mypy to catch it.
+- ❌ Using old forms (`List`, `Dict`) when modern `list[...]` works (Python 3.9+).
+- ❌ Annotating everything obsessively — annotate public APIs, keep internals sane.
+- ❌ Ignoring hints in docstrings (both should agree).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Re-write a `Book` class with full type hints (`title: str`, `pages: int`,
+`__str__ -> str`). Run it and confirm behaviour is unchanged.
+
+**Challenge exercise**
+
+Annotate a `DataFrameLike`-style `Table` class: `__init__(columns: list[str],
+rows: list[list[object]])`, `column(name: str) -> list[object]`,
+`shape() -> tuple[int, int]`. Verify with `mypy` if available (otherwise reason
+through the types).
+
+### K. Quick Review
+
+- Hints document contracts; mypy/editors enforce them.
+- Modern syntax: `list[str]`, `dict[str, int]`, `tuple[int, int]`.
+- `Optional[X]` means "X or None".
+- `Self` keeps fluent APIs correct under subclassing.
+- Annotate public signatures; keep it pragmatic.
+
+---
+
+## 5.9 Class Design Principles
+
+### A. Learning Objectives
+
+- Apply cohesion, coupling, single responsibility and the Law of Demeter.
+- Recognise "god classes" and refactor them into small focused classes.
+
+### B. Theory
+
+Five practical principles for designing classes (SOLID gets its own notebook — 06):
+
+| Principle | Rule | Red flag |
+|-----------|------|----------|
+| **High cohesion** | A class should do one thing well | A `DataScienceEverything` class |
+| **Low coupling** | Classes should depend on few other classes | Constructor needing 8 objects |
+| **Single Responsibility** | One reason to change | Methods about data AND rendering AND saving |
+| **Law of Demeter** | Talk only to your friends | `a.b.c.d.run()` chains |
+| **Small interfaces** | Expose few, clear methods | 25 public methods |
+
+### E. Beginner Example — spotting a god class
+
+## CELL: code
+
+# BAD: one class doing everything
+class SuperFileHandler:
+    def __init__(self, path):
+        self.path = path
+        self.rows = []
+
+    def load(self):
+        with open(self.path, encoding="utf-8") as f:
+            self.rows = [line.strip().split(",") for line in f]
+
+    def clean(self):
+        self.rows = [r for r in self.rows if all(r)]
+
+    def stats(self):
+        return {"rows": len(self.rows)}
+
+    def plot(self):
+        return "plotting (pretend)"
+
+    def save(self, out_path):
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(",".join(r) for r in self.rows))
+
+
+# The same code, split by responsibility:
+class CsvLoader:
+    def __init__(self, path):
+        self.path = path
+
+    def load(self):
+        with open(self.path, encoding="utf-8") as f:
+            return [line.strip().split(",") for line in f]
+
+
+class DataCleaner:
+    @staticmethod
+    def clean(rows):
+        return [r for r in rows if all(r)]
+
+
+class SummaryWriter:
+    @staticmethod
+    def save(rows, out_path):
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(",".join(r) for r in rows))
+
+
+print("Refactored into: CsvLoader, DataCleaner, SummaryWriter")
+
+## CELL: md
+
+**Explanation.** The original `SuperFileHandler` had five unrelated reasons to
+change (parsing, cleaning, stats, plotting, saving). The refactor splits them into
+three tiny classes, each with one job — higher cohesion, lower coupling, easier
+testing.
+
+### F. Intermediate Example — applying the Law of Demeter
+
+## CELL: code
+
+# BAD: the train station reaches through three objects
+class TrainStationBad:
+    def __init__(self, name, train, platform):
+        self.name = name
+        self.train = train
+        self.platform = platform
+
+    def announce(self):
+        # reaches through: station -> train -> engine -> driver
+        return (f"{self.name}: train driven by "
+                f"{self.train.engine.driver.name}")
+
+
+# GOOD: the station asks its train for the information it needs
+class Train:
+    def __init__(self, engine):
+        self.engine = engine
+
+    def driver_name(self):
+        return self.engine.driver.name
+
+
+class Driver:
+    def __init__(self, name):
+        self.name = name
+
+
+class Engine:
+    def __init__(self, driver):
+        self.driver = driver
+
+
+class TrainStation:
+    def __init__(self, name, train):
+        self.name = name
+        self.train = train
+
+    def announce(self):
+        # talks only to its immediate collaborator
+        return f"{self.name}: train driven by {self.train.driver_name()}"
+
+
+station = TrainStation("Central", Train(Engine(Driver("Ayesha"))))
+print(station.announce())
+
+## CELL: md
+
+**Explanation.** The good version adds a `driver_name()` method to `Train`, so the
+station talks to *one* collaborator instead of reaching through a chain. This keeps
+the internal structure free to change without breaking the station.
+
+### G. Expert Example — designing for change
+
+## CELL: code
+
+# Design a small experiment system with cohesion + low coupling in mind.
+# Each class has ONE job; the pipeline composes them (Notebook 09 does more).
+
+class DataLoader:
+    """Job 1: produce rows."""
+
+    def load(self) -> list[dict]:
+        return [
+            {"x": 1.0, "y": 2.0},
+            {"x": 2.0, "y": 4.0},
+            {"x": 3.0, "y": 5.0},
+            {"x": 4.0, "y": 9.0},
+        ]
+
+
+class Normalizer:
+    """Job 2: transform rows."""
+
+    def normalize(self, rows: list[dict]) -> list[dict]:
+        xs = [r["x"] for r in rows]
+        lo, hi = min(xs), max(xs)
+        out = []
+        for row in rows:
+            row = dict(row)
+            row["x"] = (row["x"] - lo) / (hi - lo) if lo != hi else 0.0
+            out.append(row)
+        return out
+
+
+class LinearFitter:
+    """Job 3: fit a line (returns slope + intercept)."""
+
+    def fit(self, rows: list[dict]) -> tuple[float, float]:
+        n = len(rows)
+        mean_x = sum(r["x"] for r in rows) / n
+        mean_y = sum(r["y"] for r in rows) / n
+        slope = sum((r["x"] - mean_x) * (r["y"] - mean_y) for r in rows) / \
+                sum((r["x"] - mean_x) ** 2 for r in rows)
+        return mean_y - slope * mean_x, slope
+
+
+class Reporter:
+    """Job 4: turn results into a string."""
+
+    def report(self, slope: float, intercept: float) -> str:
+        return f"y = {slope:.3f} * x + {intercept:.3f}"
+
+
+loader = DataLoader()
+rows = loader.load()
+rows = Normalizer().normalize(rows)
+intercept, slope = LinearFitter().fit(rows)
+print(Reporter().report(slope, intercept))
+
+## CELL: md
+
+**Explanation.** Four tiny classes, each with one job, connected in a plain
+sequence. Any step can be replaced (a different normalizer, a different fitter)
+without touching the others. This is the shape of professional Data Science code —
+and exactly what the capstone project (Notebook 09) builds fully.
+
+### I. Common Mistakes
+
+- ❌ God classes (too many responsibilities) — split them.
+- ❌ Chains like `a.b.c.method()` — add a method that answers directly.
+- ❌ Constructors with too many dependencies — group related ones (e.g. a `Config`).
+- ❌ Premature abstraction — design small first, generalise when a second use appears.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Refactor a `Kitchen` class that cooks, cleans, shops and pays bills into four
+focused classes. List the responsibilities you split.
+
+**Challenge exercise**
+
+Design classes for a `WeatherApp`: `WeatherApi` (fetch), `WeatherParser` (extract),
+`TemperatureConverter`, `ForecastReporter`. Compose them in a small script and
+explain the cohesion/coupling trade-offs.
+
+### K. Quick Review
+
+- High cohesion: one class, one job.
+- Low coupling: few, narrow dependencies.
+- Single responsibility: one reason to change.
+- Law of Demeter: talk to your immediate collaborators only.
+- Small interfaces beat wide ones; refactor when you see the signs.
+
+---
+
+## 🏁 End of Notebook 05 — Summary & Exercise Solutions
+
+### What you learned
+
+- Association (uses), aggregation (has, independent), composition (owns).
+- Prefer composition over inheritance; inject dependencies.
+- Dataclasses for data containers: defaults, `field`, `frozen`.
+- Type hints for contracts; design principles for maintainability.
+
+### Solutions to exercises
+
+> Try the exercises first! Solutions are here only for checking.
+
+**5.2 — Beginner: `LibraryCheckout` associates with `Scanner`**
+
+## CELL: code
+
+class Scanner:
+    def scan(self, book):
+        return f"scanned {book}"
+
+
+class LibraryCheckout:
+    def checkout(self, book, scanner):   # scanner is an association (argument)
+        return scanner.scan(book)
+
+
+scanner = Scanner()                        # exists independently
+print(LibraryCheckout().checkout("OOP Book", scanner))
+print("Scanner survives:", scanner.scan("another book"))
+
+## CELL: md
+
+**5.2 — Challenge: `Experiment` + reporters**
+
+## CELL: code
+
+class MetricsReporter:
+    def report(self, metrics):
+        raise NotImplementedError
+
+
+class ConsoleReporter(MetricsReporter):
+    def report(self, metrics):
+        return " | ".join(f"{k}={v}" for k, v in metrics.items())
+
+
+class FileReporter(MetricsReporter):
+    def __init__(self, path):
+        self.path = path
+
+    def report(self, metrics):
+        return f"wrote {len(metrics)} metrics to {self.path}"
+
+
+class Experiment:
+    def __init__(self, name, reporter):
+        self.name = name
+        self.reporter = reporter        # association via injection
+
+    def finish(self, metrics):
+        return f"{self.name}: {self.reporter.report(metrics)}"
+
+
+metrics = {"accuracy": 0.92, "f1": 0.88}
+print(Experiment("e1", ConsoleReporter()).finish(metrics))
+print(Experiment("e2", FileReporter("metrics.txt")).finish(metrics))
+
+## CELL: md
+
+**5.3 — Beginner: `Book` aggregates `Author`**
+
+## CELL: code
+
+class Author:
+    def __init__(self, name):
+        self.name = name
+
+
+class Book:
+    def __init__(self, title, author):
+        self.title = title
+        self.author = author        # injected: aggregation
+
+
+author = Author("Ayesha Khan")
+book = Book("Data Stories", author)
+del book                            # delete the book...
+print("Author survives:", author.name)
+
+## CELL: md
+
+**5.3 — Challenge: song in two playlists**
+
+## CELL: code
+
+class Song:
+    def __init__(self, title):
+        self.title = title
+
+
+class Playlist:
+    def __init__(self, name):
+        self.name = name
+        self.songs = []
+
+    def add(self, song):
+        self.songs.append(song)
+
+    def remove(self, song):
+        self.songs.remove(song)
+
+    def __len__(self):
+        return len(self.songs)
+
+    def __str__(self):
+        return f"{self.name}: {', '.join(s.title for s in self.songs)}"
+
+
+song = Song("Focus")
+p1, p2 = Playlist("Study"), Playlist("Work")
+p1.add(song)
+p2.add(song)                       # one song in two playlists
+print(p1)
+print(p2)
+
+## CELL: md
+
+**5.4 — Beginner: `Phone` composes `Screen`**
+
+## CELL: code
+
+class Screen:
+    def __init__(self, resolution):
+        self.resolution = resolution
+
+    def __repr__(self):
+        return f"Screen({self.resolution})"
+
+
+class Phone:
+    def __init__(self, model):
+        self.model = model
+        self.screen = Screen("1080x2400")   # created inside: composition
+
+    def __repr__(self):
+        return f"Phone({self.model}, screen={self.screen})"
+
+
+phone = Phone("Pixel 9")
+print(phone)
+print("Screen only reachable through the phone:", phone.screen)
+
+## CELL: md
+
+**5.4 — Challenge: composed `Document`**
+
+## CELL: code
+
+class Title:
+    def __init__(self, text):
+        self.text = text
+
+    def render(self):
+        return f"# {self.text}"
+
+
+class Paragraph:
+    def __init__(self, text):
+        self.text = text
+
+    def render(self):
+        return self.text
+
+
+class Table:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def render(self):
+        return "\n".join(" | ".join(str(c) for c in row) for row in self.rows)
+
+
+class Document:
+    def __init__(self):
+        self.parts = []
+
+    def add(self, part):
+        self.parts.append(part)
+
+    def render(self):
+        return "\n\n".join(part.render() for part in self.parts)
+
+
+doc = Document()
+doc.add(Title("Report"))
+doc.add(Paragraph("Here are the numbers."))
+doc.add(Table([[1, 2], [3, 4]]))
+print(doc.render())
+
+## CELL: md
+
+**5.5 — Beginner: `Dog` composes `Tail`**
+
+## CELL: code
+
+# Refactored: Dog HAS a tail instead of inheriting from Tail.
+class Tail:
+    def wag(self):
+        return "wagging tail"
+
+
+class Dog:
+    def __init__(self):
+        self.tail = Tail()     # composition
+
+    def wag(self):
+        return self.tail.wag()
+
+    def bark(self):
+        return "Woof!"
+
+
+dog = Dog()
+print(dog.wag(), dog.bark())
+# Inheritance version would be class Dog(Tail) -- wrong "is-a" model.
+
+## CELL: md
+
+**5.5 — Challenge: `Robot` with swappable tools**
+
+## CELL: code
+
+class Gripper:
+    def use(self):
+        return "gripping part"
+
+
+class Welder:
+    def use(self):
+        return "welding seam"
+
+
+class Robot:
+    def __init__(self, tool=None):
+        self.tool = tool or Gripper()   # composition + injection
+
+    def work(self):
+        return self.tool.use()
+
+    def attach(self, tool):
+        self.tool = tool                # swap at runtime
+
+
+robot = Robot()
+print(robot.work())
+robot.attach(Welder())
+print(robot.work())
+
+## CELL: md
+
+**5.6 — Beginner: `AnalyticsService` with fake database**
+
+## CELL: code
+
+class Database:
+    def query(self, sql):
+        return [{"count": 100}]
+
+
+class FakeDatabase:
+    def query(self, sql):            # duck-typed: same interface
+        return [{"count": 999}]
+
+
+class AnalyticsService:
+    def __init__(self, database):
+        self.database = database     # injected dependency
+
+    def total_rows(self):
+        return self.database.query("SELECT COUNT(*) FROM t")[0]["count"]
+
+
+print(AnalyticsService(Database()).total_rows())       # 100
+print(AnalyticsService(FakeDatabase()).total_rows())   # 999
+
+## CELL: md
+
+**5.6 — Challenge: dependency graph implementation**
+
+## CELL: code
+
+class Cleaner:
+    def clean(self, rows):
+        return [r for r in rows if r.get("x") is not None]
+
+
+class Preprocessor:
+    def __init__(self, cleaner):
+        self.cleaner = cleaner          # depends on Cleaner (injected)
+
+    def preprocess(self, rows):
+        return self.cleaner.clean(rows)
+
+
+class Optimizer:
+    def step(self):
+        return "step taken"
+
+
+class Model:
+    def __init__(self, optimizer):
+        self.optimizer = optimizer      # depends on Optimizer (injected)
+
+    def train(self, rows):
+        self.optimizer.step()
+        return "trained"
+
+
+class Pipeline:
+    def __init__(self, preprocessor, model):
+        self.preprocessor = preprocessor  # depends on both (injected)
+        self.model = model
+
+    def run(self, rows):
+        return self.model.train(self.preprocessor.preprocess(rows))
+
+
+rows = [{"x": 1}, {"x": None}, {"x": 3}]
+pipeline = Pipeline(Preprocessor(Cleaner()), Model(Optimizer()))
+print(pipeline.run(rows))
+# Graph: Pipeline -> {Preprocessor, Model}; Preprocessor -> Cleaner; Model -> Optimizer
+
+## CELL: md
+
+**5.7 — Beginner: `Movie` dataclass**
+
+## CELL: code
+
+from dataclasses import dataclass
+
+@dataclass
+class Movie:
+    title: str
+    year: int
+    rating: float = 0.0
+
+m1 = Movie("Inception", 2010, 8.8)
+m2 = Movie("Inception", 2010, 8.8)
+print(m1)
+print("equal:", m1 == m2)
+
+## CELL: md
+
+**5.7 — Challenge: `Order` dataclass with total**
+
+## CELL: code
+
+from dataclasses import dataclass, field
+
+@dataclass
+class OrderLine:
+    product: str
+    quantity: int
+    price: float
+
+    @property
+    def total(self):
+        return self.quantity * self.price
+
+
+@dataclass
+class Order:
+    lines: list[OrderLine] = field(default_factory=list)
+
+    def total(self):
+        return sum(line.total for line in self.lines)
+
+
+order = Order([OrderLine("apple", 3, 0.5), OrderLine("banana", 2, 0.3)])
+print(order)
+print("order total:", order.total())   # 2.1
+
+## CELL: md
+
+**5.8 — Beginner: typed `Book`**
+
+## CELL: code
+
+class Book:
+    title: str
+    pages: int
+
+    def __init__(self, title: str, pages: int) -> None:
+        self.title = title
+        self.pages = pages
+
+    def __str__(self) -> str:
+        return f"{self.title} ({self.pages} pages)"
+
+
+print(Book("Clean Code", 464))
+
+## CELL: md
+
+**5.8 — Challenge: typed `Table`**
+
+## CELL: code
+
+class Table:
+    def __init__(self, columns: list[str], rows: list[list[object]]) -> None:
+        self.columns = columns
+        self.rows = rows
+
+    def column(self, name: str) -> list[object]:
+        index = self.columns.index(name)
+        return [row[index] for row in self.rows]
+
+    def shape(self) -> tuple[int, int]:
+        return len(self.rows), len(self.columns)
+
+
+t = Table(["a", "b"], [[1, 2], [3, 4]])
+print(t.column("a"), t.shape())
+
+## CELL: md
+
+**5.9 — Beginner: split the `Kitchen` god class**
+
+## CELL: code
+
+# Responsibilities split into focused classes:
+class Cook:
+    def cook(self):
+        return "cooking meal"
+
+
+class Cleaner:
+    def clean(self):
+        return "cleaning kitchen"
+
+
+class Shopper:
+    def shop(self):
+        return "buying groceries"
+
+
+class BillPayer:
+    def pay_bills(self):
+        return "paying bills"
+
+
+# Composition instead of one Kitchen that did everything:
+class Kitchen:
+    def __init__(self):
+        self.cook = Cook()
+        self.cleaner = Cleaner()
+        self.shopper = Shopper()
+        self.bills = BillPayer()
+
+    def morning_routine(self):
+        return [self.shopper.shop(), self.cook.cook(),
+                self.cleaner.clean(), self.bills.pay_bills()]
+
+
+print(Kitchen().morning_routine())
+
+## CELL: md
+
+**5.9 — Challenge: `WeatherApp` design**
+
+## CELL: code
+
+class WeatherApi:
+    def fetch(self, city):
+        return {"city": city, "temp_c": 22.0, "humidity": 55}
+
+
+class WeatherParser:
+    def extract(self, raw):
+        return {"temp_c": raw["temp_c"], "humidity": raw["humidity"]}
+
+
+class TemperatureConverter:
+    @staticmethod
+    def to_fahrenheit(temp_c):
+        return temp_c * 9 / 5 + 32
+
+
+class ForecastReporter:
+    def __init__(self, api, parser):
+        self.api = api          # injected dependencies
+        self.parser = parser
+
+    def report(self, city):
+        raw = self.api.fetch(city)
+        parsed = self.parser.extract(raw)
+        f = TemperatureConverter.to_fahrenheit(parsed["temp_c"])
+        return f"{city}: {parsed['temp_c']}C / {f:.1f}F, humidity {parsed['humidity']}%"
+
+
+print(ForecastReporter(WeatherApi(), WeatherParser()).report("Karachi"))
+
+## CELL: md
+
+---
+
+### ▶️ Next notebook
+
+Continue with **[06 — SOLID & Design Patterns](06_SOLID_and_Design_Patterns.ipynb)**: the five SOLID
+principles and the Factory, Singleton, Strategy and Repository patterns.
+
+Back to the [course README](../README.md).

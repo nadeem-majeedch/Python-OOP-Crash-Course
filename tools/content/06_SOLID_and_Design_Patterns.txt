@@ -1,0 +1,2934 @@
+## CELL: md
+
+# SOLID Principles and Design Patterns
+### Object-Oriented Programming in Python · Notebook 06
+
+[← 05 · Composition, Dataclasses & Design](05_Composition_Dataclasses_and_Design.ipynb) · [07 · Advanced Python OOP →](07_Advanced_Python_OOP.ipynb) · [Course README](../README.md)
+
+> Prerequisite: Notebook 05 (composition, dependencies, dataclasses, design principles).
+
+---
+
+### Learning outcomes for this notebook
+
+After this notebook you will be able to:
+
+- State the **five SOLID principles** and apply them to Data Science code.
+- Recognise violations and refactor toward SOLID designs.
+- Implement the **Factory**, **Singleton** (with its caveats), **Strategy** and
+  **Repository** patterns.
+- Judge *when a pattern helps* — and when it is over-engineering.
+
+---
+
+## Module 6 · SOLID and Design Patterns
+
+## 6.1 SOLID — Overview
+
+### A. Learning Objectives
+
+- Name the five SOLID principles and what each protects against.
+
+### B. Theory
+
+**SOLID** is a mnemonic for five design principles that keep object-oriented code
+maintainable:
+
+| Letter | Principle | One-line meaning |
+|--------|-----------|------------------|
+| **S** | Single Responsibility | One class, one reason to change |
+| **O** | Open/Closed | Open for extension, closed for modification |
+| **L** | Liskov Substitution | Subclasses must be usable wherever the parent is |
+| **I** | Interface Segregation | Small, focused interfaces beat big ones |
+| **D** | Dependency Inversion | Depend on abstractions, not concretions |
+
+They are not rules to obey literally everywhere — they are heuristics that flag
+design smells. The rest of this module covers each one with Data Science-flavoured
+examples.
+
+### C. Key Terms
+
+| Term | Meaning |
+|------|---------|
+| **Reason to change** | A responsibility: the more you have, the more reasons to modify the class. |
+| **Extension point** | A place where new behaviour plugs in without edits. |
+| **Contract** | What callers can rely on (signature + behaviour). |
+| **Abstraction** | An interface (abstract class / Protocol) that hides implementations. |
+
+### D. Syntax — none needed yet; each principle has its own section below.
+
+---
+
+## 6.2 S — Single Responsibility Principle (SRP)
+
+### A. Learning Objectives
+
+- Identify classes with more than one responsibility.
+- Refactor them into focused classes that compose.
+
+### B. Theory
+
+> **A class should have only one reason to change.**
+
+"Reason to change" = a stakeholder or concern. A class that loads data *and* plots
+*and* saves has three reasons to change. SRP says: split it. Note this is the
+formalisation of Notebook 05's cohesion/single-responsibility advice.
+
+### E. Beginner Example — a violated class
+
+## CELL: code
+
+# BAD: this class mixes data loading, cleaning and saving
+class DatasetProcessor:
+    def __init__(self, path):
+        self.path = path
+        self.rows = []
+
+    def load(self):
+        with open(self.path, encoding="utf-8") as f:
+            self.rows = [line.strip().split(",") for line in f if line.strip()]
+        return self
+
+    def clean(self):
+        self.rows = [r for r in self.rows if len(r) >= 2 and r[1].strip()]
+        return self
+
+    def save(self, out_path):
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(",".join(r) for r in self.rows))
+        return f"saved {len(self.rows)} rows"
+
+    def summary(self):
+        return f"{len(self.rows)} rows loaded from {self.path}"
+
+
+print("The violated class does loading + cleaning + saving + summary.")
+
+## CELL: md
+
+**Explanation.** Loading, cleaning, saving and summarising are four different
+concerns. If the file format changes, the loading code changes; if cleaning rules
+change, the cleaning code changes — all inside one class. Refactor:
+
+## CELL: code
+
+class CsvReader:
+    """Responsibility 1: read a CSV into rows."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def read(self):
+        with open(self.path, encoding="utf-8") as f:
+            return [line.strip().split(",") for line in f if line.strip()]
+
+
+class RowCleaner:
+    """Responsibility 2: clean rows."""
+
+    def clean(self, rows):
+        return [r for r in rows if len(r) >= 2 and r[1].strip()]
+
+
+class CsvWriter:
+    """Responsibility 3: write rows to a CSV."""
+
+    def write(self, rows, out_path):
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(",".join(r) for r in rows))
+        return f"saved {len(rows)} rows"
+
+
+# Compose them in a script or a tiny orchestrator (using a temp file):
+import os
+import tempfile
+
+work_dir = tempfile.mkdtemp(prefix="srp_demo_")
+data_path = os.path.join(work_dir, "data.txt")
+with open(data_path, "w", encoding="utf-8") as f:
+    f.write("Ayesha,3.8\nBilal,3.2\nChloe,2.9\n")
+
+rows = CsvReader(data_path).read()
+clean_rows = RowCleaner().clean(rows)
+out_path = os.path.join(work_dir, "out.txt")
+print(CsvWriter().write(clean_rows, out_path))
+
+## CELL: md
+
+**Explanation.** Three classes, three responsibilities. Each is testable alone, and
+changing the cleaning rules touches only `RowCleaner`. The composition happens at
+the call site — exactly the philosophy of Notebook 08's pipeline.
+
+### F. Intermediate Example — SRP in an ML experiment
+
+## CELL: code
+
+# BAD: one giant experiment class
+class MegaExperiment:
+    def __init__(self, config):
+        self.config = config
+        self.logs = []
+
+    def load_data(self): ...
+    def preprocess(self): ...
+    def train(self): ...
+    def evaluate(self): ...
+    def save_model(self): ...
+    def plot_learning_curve(self): ...
+    def send_email(self): ...
+
+
+print("MegaExperiment has 7+ responsibilities. Refactor:")
+
+## CELL: md
+
+## CELL: code
+
+class Experiment:
+    """SRP version: Experiment only ORCHESTRATES.
+
+    Each collaborator owns one responsibility; the experiment wires them.
+    (Full version in Notebook 09.)
+    """
+
+    def __init__(self, loader, trainer, evaluator, tracker):
+        self.loader = loader
+        self.trainer = trainer
+        self.evaluator = evaluator
+        self.tracker = tracker
+
+    def run(self, path):
+        rows = self.loader.load(path)                # delegate
+        model = self.trainer.train(rows)             # delegate
+        metrics = self.evaluator.evaluate(model, rows)  # delegate
+        self.tracker.log(metrics)                    # delegate
+        return metrics
+
+
+class Loader:
+    def load(self, path):
+        return [{"x": 1, "y": 2}, {"x": 2, "y": 4}]
+
+
+class Trainer:
+    def train(self, rows):
+        return {"model": "fitted", "rows": len(rows)}
+
+
+class Evaluator:
+    def evaluate(self, model, rows):
+        return {"mse": 0.1, "mae": 0.05}
+
+
+class Tracker:
+    def log(self, metrics):
+        return f"logged {metrics}"
+
+
+exp = Experiment(Loader(), Trainer(), Evaluator(), Tracker())
+print(exp.run("data.csv"))
+
+## CELL: md
+
+**Explanation.** `Experiment` has one responsibility: *orchestration*. Data loading,
+training, evaluation and logging each live in their own class. Want to swap the
+tracker? Inject a different one. This is the skeleton of Notebook 09's capstone.
+
+### G. Expert Example — SRP with an orchestrator
+
+## CELL: code
+
+class DataLoader:
+    def load(self) -> list[dict]:
+        return [{"feature": 1.0, "target": 2.0}, {"feature": 2.0, "target": 4.0}]
+
+
+class Scaler:
+    def fit_transform(self, rows: list[dict]) -> list[dict]:
+        values = [r["feature"] for r in rows]
+        lo, hi = min(values), max(values)
+        out = []
+        for row in rows:
+            row = dict(row)
+            row["feature"] = (row["feature"] - lo) / (hi - lo) if lo != hi else 0.0
+            out.append(row)
+        return out
+
+
+class Model:
+    def fit(self, rows: list[dict]) -> "Model":
+        self.slope = sum(r["feature"] * r["target"] for r in rows) / \
+                     sum(r["feature"] ** 2 for r in rows)
+        return self
+
+    def predict(self, feature: float) -> float:
+        return self.slope * feature
+
+
+class Evaluator:
+    def mae(self, model: Model, rows: list[dict]) -> float:
+        errors = [abs(model.predict(r["feature"]) - r["target"]) for r in rows]
+        return sum(errors) / len(errors)
+
+
+class Trainer:
+    """Orchestrator: the only class that knows the full workflow."""
+
+    def __init__(self, loader: DataLoader, scaler: Scaler, model: Model, evaluator: Evaluator) -> None:
+        self.loader = loader
+        self.scaler = scaler
+        self.model = model
+        self.evaluator = evaluator
+
+    def run(self) -> str:
+        rows = self.loader.load()
+        rows = self.scaler.fit_transform(rows)
+        self.model.fit(rows)
+        error = self.evaluator.mae(self.model, rows)
+        return f"slope={self.model.slope:.3f}, mae={error:.3f}"
+
+
+print(Trainer(DataLoader(), Scaler(), Model(), Evaluator()).run())
+
+## CELL: md
+
+**Explanation.** Five single-responsibility classes + one thin orchestrator. Each
+piece is independently testable and swappable; the orchestrator is the only place
+that knows the sequence. This exact architecture becomes the capstone pipeline.
+
+### I. Common Mistakes
+
+- ❌ Over-splitting (a class per method) — SRP is about *concerns*, not lines.
+- ❌ Leaving the "god class" and only pretending to refactor.
+- ❌ Putting orchestration logic in every class instead of one coordinator.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Find three responsibilities in a `VideoEditor` class (load, trim, render, upload,
+thumbnail) and split it into focused classes.
+
+**Challenge exercise**
+
+Refactor a `DataPipelineGod` class that loads, cleans, engineers features, trains,
+evaluates and saves into SRP classes, composing them in a runner.
+
+### K. Quick Review
+
+- One class → one reason to change.
+- Split by *concern*: loading, cleaning, modelling, reporting...
+- An orchestrator class wires the parts together.
+- SRP makes each piece testable and swappable.
+- Watch for god classes; refactor early.
+
+---
+
+## 6.3 O — Open/Closed Principle (OCP)
+
+### A. Learning Objectives
+
+- Explain "open for extension, closed for modification".
+- Extend behaviour by adding classes, not by editing existing ones.
+
+### B. Theory
+
+> **Software entities should be open for extension, but closed for modification.**
+
+When a new requirement arrives (a new metric, a new export format, a new model),
+you should be able to *add* new code without *editing* existing, working code.
+Polymorphism + composition are the tools: define an interface, then add new
+implementations.
+
+### E. Beginner Example — the violation
+
+## CELL: code
+
+# BAD: adding a new shape means editing this function
+def area(shape):
+    if shape["kind"] == "circle":
+        return 3.14 * shape["radius"] ** 2
+    elif shape["kind"] == "square":
+        return shape["side"] ** 2
+    # ...and every new shape requires editing THIS function
+
+
+print("The function must be edited for every new shape.")
+
+## CELL: md
+
+**Explanation.** Adding a `triangle` means touching the working `area` function —
+a modification that can break the circle and square branches. Open/Closed says the
+opposite:
+
+## CELL: code
+
+from abc import ABC, abstractmethod
+
+
+class Shape(ABC):
+    """Open for extension: add a subclass, never edit this file."""
+
+    @abstractmethod
+    def area(self) -> float:
+        ...
+
+
+class Circle(Shape):
+    def __init__(self, radius):
+        self.radius = radius
+
+    def area(self):
+        return 3.14 * self.radius ** 2
+
+
+class Square(Shape):
+    def __init__(self, side):
+        self.side = side
+
+    def area(self):
+        return self.side ** 2
+
+
+class Triangle(Shape):           # NEW shape: added, not modified
+    def __init__(self, base, height):
+        self.base = base
+        self.height = height
+
+    def area(self):
+        return 0.5 * self.base * self.height
+
+
+def total_area(shapes: list[Shape]) -> float:
+    """Closed for modification: works for any Shape, old or new."""
+    return sum(shape.area() for shape in shapes)
+
+
+print(total_area([Circle(2), Square(3), Triangle(4, 5)]))
+
+## CELL: md
+
+**Explanation.** `total_area` never changes when a new shape arrives. New behaviour
+is added as a new subclass — extension, not modification. This is the principle
+behind everything from plugin systems to sklearn's estimator API.
+
+### F. Intermediate Example — OCP with metrics
+
+## CELL: code
+
+class Metric(ABC):
+    """Interface: add new metrics by subclassing, never editing callers."""
+
+    @abstractmethod
+    def compute(self, y_true, y_pred) -> float:
+        ...
+
+    def name(self) -> str:
+        return type(self).__name__
+
+
+class MSE(Metric):
+    def compute(self, y_true, y_pred):
+        return sum((a - b) ** 2 for a, b in zip(y_true, y_pred)) / len(y_true)
+
+
+class MAE(Metric):
+    def compute(self, y_true, y_pred):
+        return sum(abs(a - b) for a, b in zip(y_true, y_pred)) / len(y_true)
+
+
+class R2(Metric):                      # NEW metric: added, nothing edited
+    def compute(self, y_true, y_pred):
+        mean_y = sum(y_true) / len(y_true)
+        ss_res = sum((a - b) ** 2 for a, b in zip(y_true, y_pred))
+        ss_tot = sum((a - mean_y) ** 2 for a in y_true)
+        return 1 - ss_res / ss_tot if ss_tot else 0.0
+
+
+def report_all(metrics: list[Metric], y_true, y_pred) -> str:
+    return "\n".join(f"{m.name()}: {m.compute(y_true, y_pred):.4f}" for m in metrics)
+
+
+y_true = [3.0, -0.5, 2.0, 7.0]
+y_pred = [2.5, 0.0, 2.1, 7.8]
+print(report_all([MSE(), MAE(), R2()], y_true, y_pred))
+
+## CELL: md
+
+**Explanation.** Tomorrow's `F1Score` is one new subclass — `report_all` and the
+existing metrics never change. The `Metric` interface is the extension point; the
+caller is closed to modification. This is OCP in daily Data Science life.
+
+### G. Expert Example — OCP with dependency-injected strategies
+
+## CELL: code
+
+class ImputationStrategy(ABC):
+    """Extension point for missing-value strategies."""
+
+    @abstractmethod
+    def fill(self, column: list[float]) -> list[float]:
+        ...
+
+
+class MeanImputer(ImputationStrategy):
+    def fill(self, column):
+        mean = sum(v for v in column if v is not None) / sum(1 for v in column if v is not None)
+        return [mean if v is None else v for v in column]
+
+
+class MedianImputer(ImputationStrategy):
+    def fill(self, column):
+        present = sorted(v for v in column if v is not None)
+        n = len(present)
+        median = present[n // 2] if n % 2 else (present[n // 2 - 1] + present[n // 2]) / 2
+        return [median if v is None else v for v in column]
+
+
+class ZeroImputer(ImputationStrategy):
+    def fill(self, column):
+        return [0.0 if v is None else v for v in column]
+
+
+class ColumnCleaner:
+    """Uses any imputation strategy -- injected, so it never needs edits."""
+
+    def __init__(self, strategy: ImputationStrategy):
+        self.strategy = strategy
+
+    def clean(self, column: list[float]) -> list[float]:
+        return self.strategy.fill(column)
+
+
+column = [1.0, None, 3.0, None, 5.0]
+for strategy in [MeanImputer(), MedianImputer(), ZeroImputer()]:
+    cleaner = ColumnCleaner(strategy)
+    print(f"{type(strategy).__name__}: {cleaner.clean(column)}")
+
+## CELL: md
+
+**Explanation.** New imputation strategies are new subclasses — the cleaner and the
+callers never change. The strategy is injected at construction (dependency
+injection from Notebook 05), making the system open for extension and closed for
+modification. Notebook 06's Strategy pattern (Section 6.8) formalises this.
+
+### I. Common Mistakes
+
+- ❌ "Open for extension" does not mean "open to edit the interface" — stable
+  contracts are the point.
+- ❌ Reaching for inheritance where duck typing would do — the *interface* matters,
+  not the hierarchy.
+- ❌ Violating OCP via `if type(x) is ...` chains.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Add a `Rectangle` to the shape example without editing `total_area`. Confirm it works.
+
+**Challenge exercise**
+
+Create an `Encoder` interface (`encode(value)`) with `JsonEncoder`, `CsvEncoder`,
+and a new `YamlEncoder`-style (plain) encoder. Build a `Report` that uses an
+injected encoder; add the third encoder without touching `Report`.
+
+### K. Quick Review
+
+- Open for extension: add new subclasses/implementations.
+- Closed for modification: existing callers stay untouched.
+- Interfaces (abstract classes/Protocols) are the extension points.
+- OCP is what makes plugin systems work.
+- Add, don't edit.
+
+---
+
+## 6.4 L — Liskov Substitution Principle (LSP)
+
+### A. Learning Objectives
+
+- State LSP: subclasses must be substitutable for their parent.
+- Avoid overriding that breaks the parent's contract.
+
+### B. Theory
+
+> **If S is a subtype of T, then objects of type T may be replaced with objects of
+> type S without breaking the program.**
+
+In practical terms: a subclass must honour the parent's *contract*:
+
+1. Same (or wider) method signature.
+2. No stronger preconditions (do not reject what the parent accepted).
+3. No weaker postconditions (do not return worse results than promised).
+4. Do not raise unexpected exceptions for valid input.
+
+The classic violation: a `Square` subclass of `Rectangle` whose `width` setter also
+changes `height` — code written against `Rectangle` suddenly behaves differently.
+
+### E. Beginner Example — the rectangle/square trap
+
+## CELL: code
+
+# BAD: Square(Rectangle) breaks the parent's contract
+class Rectangle:
+    def __init__(self, width, height):
+        self._width = width
+        self._height = height
+
+    @property
+    def width(self):
+        return self._width
+
+    @width.setter
+    def width(self, value):
+        self._width = value
+
+    @property
+    def height(self):
+        return self._height
+
+    @height.setter
+    def height(self, value):
+        self._height = value
+
+    def area(self):
+        return self._width * self._height
+
+
+class Square(Rectangle):
+    def __init__(self, side):
+        super().__init__(side, side)
+
+    @Rectangle.width.setter
+    def width(self, value):      # setting width ALSO changes height
+        self._width = value
+        self._height = value
+
+    @Rectangle.height.setter
+    def height(self, value):
+        self._height = value
+        self._width = value
+
+
+def resize_width(rect, new_width):
+    """Code written against Rectangle: only width should change."""
+    rect.width = new_width
+    return rect.width, rect.height
+
+
+r = Rectangle(4, 5)
+s = Square(4)
+
+print("Rectangle:", resize_width(r, 7))    # (7, 5) -- height untouched
+print("Square   :", resize_width(s, 7))    # (7, 7) -- height CHANGED! surprise
+
+## CELL: md
+
+**Explanation.** `resize_width` works for `Rectangle` but misbehaves for `Square` —
+the substitution silently breaks caller expectations. LSP says a `Square` should
+not be a subclass of `Rectangle` here, or the override must not violate the
+contract. Better design:
+
+## CELL: code
+
+# GOOD: Square is its own class; both implement the same Shape interface.
+from abc import ABC, abstractmethod
+
+
+class Shape(ABC):
+    @abstractmethod
+    def area(self):
+        ...
+
+
+class Rectangle(Shape):
+    def __init__(self, width, height):
+        self.width = width
+        self.height = height
+
+    def area(self):
+        return self.width * self.height
+
+
+class Square(Shape):
+    def __init__(self, side):
+        self.side = side
+
+    def area(self):
+        return self.side ** 2
+
+
+# Both are substitutable for Shape -- the interface is small and honest.
+shapes = [Rectangle(4, 5), Square(4)]
+print([shape.area() for shape in shapes])
+
+## CELL: md
+
+**Explanation.** `Shape` only promises `area()` — every implementation honours it.
+There is no hidden contract to break. This is the LSP-clean shape: small interfaces
+that subclasses cannot violate.
+
+### F. Intermediate Example — LSP in model evaluation
+
+## CELL: code
+
+class Model(ABC):
+    """Contract: fit(X, y) -> self; predict(X) -> list of numbers."""
+
+    @abstractmethod
+    def fit(self, X, y):
+        ...
+
+    @abstractmethod
+    def predict(self, X):
+        ...
+
+
+class LinearModel(Model):
+    def fit(self, X, y):
+        self._fit_linear(X, y)
+        return self
+
+    def _fit_linear(self, X, y):
+        n = len(X)
+        mean_x, mean_y = sum(X) / n, sum(y) / n
+        slope = sum((x - mean_x) * (yi - mean_y) for x, yi in zip(X, y)) / \
+                sum((x - mean_x) ** 2 for x in X)
+        self.intercept, self.slope = mean_y - slope * mean_x, slope
+
+    def predict(self, X):
+        return [self.intercept + self.slope * x for x in X]
+
+
+# BAD subclass: returns a dict instead of numbers -- breaks the contract.
+class BrokenModel(LinearModel):
+    def predict(self, X):
+        values = super().predict(X)
+        return {"predictions": values}      # contract violation!
+
+
+def evaluate(model: Model, X, y):
+    """Written against the Model contract."""
+    y_pred = model.predict(X)
+    return sum(abs(p - t) for p, t in zip(y_pred, y)) / len(y_pred)
+
+
+good = LinearModel().fit([1, 2, 3], [2, 4, 6])
+print("Good model MAE:", evaluate(good, [1, 2, 3], [2, 4, 6]))
+
+try:
+    broken = BrokenModel().fit([1, 2, 3], [2, 4, 6])
+    evaluate(broken, [1, 2, 3], [2, 4, 6])
+except TypeError as error:
+    print("Broken model breaks callers:", error)
+
+## CELL: md
+
+**Explanation.** `BrokenModel.predict` returns a `dict` where callers expect a list
+of numbers — `evaluate()` crashes. LSP violations surface as exactly these "works
+for the parent, explodes for the child" bugs. Keep overrides faithful to the
+contract.
+
+### G. Expert Example — LSP-friendly extension
+
+## CELL: code
+
+class BaseEvaluator:
+    """Contract: score(y_true, y_pred) -> float in [0, 1] (higher is better)."""
+
+    def score(self, y_true: list, y_pred: list) -> float:
+        raise NotImplementedError
+
+    def describe(self) -> str:
+        return f"{type(self).__name__}: {self._last_score:.4f}" if hasattr(self, "_last_score") else f"{type(self).__name__}: no score yet"
+
+    def evaluate(self, y_true, y_pred) -> str:
+        self._last_score = self.score(y_true, y_pred)
+        return self.describe()
+
+
+class AccuracyEvaluator(BaseEvaluator):
+    def score(self, y_true, y_pred):
+        correct = sum(1 for a, b in zip(y_true, y_pred) if a == b)
+        return correct / len(y_true)
+
+
+class R2Evaluator(BaseEvaluator):
+    """Same contract: returns a float; 1.0 is best, 0.0 is a constant model."""
+
+    def score(self, y_true, y_pred):
+        mean_y = sum(y_true) / len(y_true)
+        ss_res = sum((a - b) ** 2 for a, b in zip(y_true, y_pred))
+        ss_tot = sum((a - mean_y) ** 2 for a in y_true)
+        return 1 - ss_res / ss_tot if ss_tot else 0.0
+
+
+# Any evaluator can be substituted anywhere the base is expected.
+for evaluator in [AccuracyEvaluator(), R2Evaluator()]:
+    print(evaluator.evaluate([1, 0, 1, 1], [1, 0, 0, 1]))
+
+## CELL: md
+
+**Explanation.** Every evaluator honours the contract (returns a float, keeps
+`evaluate`/`describe` intact). A ranking function written against `BaseEvaluator`
+works for any concrete evaluator — substitution without surprises. That is LSP in
+action.
+
+### I. Common Mistakes
+
+- ❌ Tightening preconditions (rejecting input the parent accepted).
+- ❌ Weakening postconditions (returning different types, weaker guarantees).
+- ❌ Raising new, unexpected exceptions in overrides.
+- ❌ Forcing "is-a" hierarchies (Square/Rectangle) that violate behaviour.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Given `Bird` with `fly()` and `Penguin(Bird)` overriding `fly()` to raise
+`NotImplementedError`, explain the LSP violation and suggest a better design
+(an interface without `fly`, or a `Swimmer` mixin).
+
+**Challenge exercise**
+
+Create a `Container` contract (add(item), size(), is_empty()) and two
+implementations `Stack` and `Queue` that both honour it. Write a function that
+uses only the contract and verify both work.
+
+### K. Quick Review
+
+- Subclasses must be substitutable for their parent.
+- Keep signatures, preconditions and postconditions compatible.
+- Square/Rectangle is the canonical violation.
+- Small honest interfaces are easier to honour.
+- LSP bugs look like "works for the parent, breaks for the child".
+
+---
+
+## 6.5 I — Interface Segregation Principle (ISP)
+
+### A. Learning Objectives
+
+- Explain why "fat" interfaces hurt.
+- Split interfaces so clients depend only on what they use.
+
+### B. Theory
+
+> **No client should be forced to depend on methods it does not use.**
+
+A class with twenty methods forces every user to know all twenty. If a collaborator
+only needs three, the interface should expose three. In Python this usually means:
+make small focused base classes / Protocols instead of one giant one.
+
+### E. Beginner Example — the fat interface
+
+## CELL: code
+
+# BAD: every "worker" must implement all four methods, even irrelevant ones
+class Worker(ABC):
+    @abstractmethod
+    def work(self): ...
+
+    @abstractmethod
+    def eat(self): ...
+
+    @abstractmethod
+    def sleep(self): ...
+
+    @abstractmethod
+    def code_review(self): ...
+
+
+print("A Robot worker would be forced to implement eat() and sleep().")
+
+## CELL: md
+
+**Explanation.** A `Robot` that only works would have to implement `eat`, `sleep`
+and `code_review` — methods it cannot meaningfully provide. Segregate the
+interface:
+
+## CELL: code
+
+from abc import ABC, abstractmethod
+
+
+class Workable(ABC):
+    """Small interface: only what working things need."""
+
+    @abstractmethod
+    def work(self): ...
+
+
+class Eatable(ABC):
+    @abstractmethod
+    def eat(self): ...
+
+
+class Reviewable(ABC):
+    @abstractmethod
+    def code_review(self): ...
+
+
+class Human(Workable, Eatable, Reviewable):
+    def work(self):
+        return "coding"
+
+    def eat(self):
+        return "eating lunch"
+
+    def code_review(self):
+        return "reviewing PR"
+
+
+class Robot(Workable):
+    def work(self):
+        return "running tests 24/7"
+
+
+# Clients depend only on the small interfaces they need
+def shift(workers: list[Workable]) -> list[str]:
+    return [w.work() for w in workers]
+
+
+print(shift([Human(), Robot()]))
+
+## CELL: md
+
+**Explanation.** `Robot` implements only `Workable`; `Human` implements the three
+relevant pieces. A function needing only `work()` accepts anything with that method
+— no forced `eat()` implementations anywhere.
+
+### F. Intermediate Example — ISP in Data Science
+
+## CELL: code
+
+# BAD: one "DataTool" interface for everything
+class BigDataTool(ABC):
+    @abstractmethod
+    def load(self): ...
+    @abstractmethod
+    def clean(self): ...
+    @abstractmethod
+    def train(self): ...
+    @abstractmethod
+    def predict(self): ...
+    @abstractmethod
+    def plot(self): ...
+    @abstractmethod
+    def export(self): ...
+
+
+print("Every tool would need all six methods.")
+
+
+# GOOD: segregated interfaces
+class Loader(ABC):
+    @abstractmethod
+    def load(self): ...
+
+
+class Predictor(ABC):
+    @abstractmethod
+    def predict(self, X): ...
+
+
+class Trainer(ABC):
+    @abstractmethod
+    def train(self, X, y): ...
+
+
+class CsvLoader(Loader):
+    def load(self):
+        return "rows from csv"
+
+
+class SimpleModel(Trainer, Predictor):
+    def train(self, X, y):
+        self.mean = sum(y) / len(y)
+        return self
+
+    def predict(self, X):
+        return [self.mean for _ in X]
+
+
+loader = CsvLoader()
+model = SimpleModel().train([1, 2], [3, 5])
+print(loader.load(), "->", model.predict([1, 2, 3]))
+
+## CELL: md
+
+**Explanation.** `CsvLoader` implements only `Loader`; `SimpleModel` only
+`Trainer + Predictor`. Nobody implements `plot` or `export` unless they need to.
+Small interfaces, implemented per role — that is ISP.
+
+### G. Expert Example — Protocols as segregated interfaces
+
+## CELL: code
+
+from typing import Protocol, runtime_checkable
+
+
+@runtime_checkable
+class Fittable(Protocol):
+    """A model that can be fitted."""
+
+    def fit(self, X, y): ...
+
+
+@runtime_checkable
+class Predictable(Protocol):
+    """A model that can predict."""
+
+    def predict(self, X): ...
+
+
+class LinearReg:
+    def fit(self, X, y):
+        return self
+
+    def predict(self, X):
+        return [0.0] * len(X)
+
+
+class Baseline:
+    def predict(self, X):       # only predictable -- no fit needed
+        return [1.0] * len(X)
+
+
+def fit_and_score(model: Fittable & Predictable, X, y) -> float:
+    """Only accepts objects that can do BOTH (structural typing)."""
+    model.fit(X, y)
+    preds = model.predict(X)
+    return sum(abs(p - t) for p, t in zip(preds, y)) / len(y)
+
+
+print(isinstance(LinearReg(), Fittable))     # True: structural check
+print(isinstance(LinearReg(), Predictable))  # True
+print(isinstance(Baseline(), Fittable))      # False: no fit method
+print("Score:", fit_and_score(LinearReg(), [1, 2, 3], [2, 4, 6]))
+
+## CELL: md
+
+**Explanation.** `Protocol` gives you *structural typing*: `isinstance` checks
+methods, not inheritance. `Fittable & Predictable` expresses "needs both" without
+creating a fat class hierarchy. This is ISP with modern Python tooling.
+
+### I. Common Mistakes
+
+- ❌ Building one abstract base with every possible method.
+- ❌ Forcing mixins to implement irrelevant methods.
+- ❌ Treating ISP as "many tiny files" — it is about *dependencies*, not file count.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Split a `Vehicle` interface (drive, fly, sail) so a `Car` implements only `drive`
+and a `Boat` only `sail`. Show a function that only needs `drive()`.
+
+**Challenge exercise**
+
+Define `Protocol` classes `Trainable` and `Evaluable`; make a model class that is
+both and a metric class that is only `Evaluable`. Use `isinstance` checks.
+
+### K. Quick Review
+
+- Clients should not depend on methods they do not use.
+- Split fat interfaces into small role interfaces.
+- Protocol (structural typing) is the modern Python tool.
+- Small interfaces are easier to implement and honour.
+- ISP keeps classes honest and focused.
+
+---
+
+## 6.6 D — Dependency Inversion Principle (DIP)
+
+### A. Learning Objectives
+
+- State DIP: depend on abstractions, not concretions.
+- Apply dependency injection to invert the dependency direction.
+
+### B. Theory
+
+> **High-level modules should not depend on low-level modules. Both should depend
+> on abstractions.**
+
+In a naive design, `Report` (high-level) imports `CsvFormatter` (low-level) — a
+rigid, one-way dependency on a concrete class. DIP flips it: both depend on a
+`Formatter` abstraction, and the concrete formatter is *injected*.
+
+```mermaid
+flowchart LR
+    Bad[Report --> CsvFormatter] --> Good[Report --> Formatter <-- CsvFormatter]
+```
+
+### E. Beginner Example — inversion by injection
+
+## CELL: code
+
+# BAD: Report depends directly on a concrete CSV formatter
+class CsvFormatter:
+    def format(self, rows):
+        return "\n".join(",".join(map(str, r)) for r in rows)
+
+
+class Report:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def render(self):
+        formatter = CsvFormatter()      # hard dependency on the concrete class
+        return formatter.format(self.rows)
+
+
+print("Report is glued to CsvFormatter. Swapping formats means editing Report.")
+
+## CELL: md
+
+**Explanation.** `Report.render` creates its own `CsvFormatter` — the high-level
+code depends on the low-level implementation. To support Markdown you would edit
+`Report`. Invert:
+
+## CELL: code
+
+class Formatter:
+    """Abstraction both sides depend on."""
+
+    def format(self, rows):
+        raise NotImplementedError
+
+
+class CsvFormatter(Formatter):
+    def format(self, rows):
+        return "\n".join(",".join(map(str, r)) for r in rows)
+
+
+class MarkdownFormatter(Formatter):
+    def format(self, rows):
+        return "\n".join(f"| {' | '.join(map(str, r))} |" for r in rows)
+
+
+class Report:
+    def __init__(self, rows, formatter: Formatter):
+        self.rows = rows
+        self.formatter = formatter     # injected: Report depends on the abstraction
+
+    def render(self):
+        return self.formatter.format(self.rows)
+
+
+rows = [[1, "a"], [2, "b"]]
+print(Report(rows, CsvFormatter()).render())
+print("-" * 20)
+print(Report(rows, MarkdownFormatter()).render())
+
+## CELL: md
+
+**Explanation.** `Report` depends on the `Formatter` abstraction; the concrete
+formatters depend on the same abstraction (via inheritance). Swapping formats is
+now pure injection — no edits to `Report`. Dependency direction inverted.
+
+### F. Intermediate Example — DIP in a training pipeline
+
+## CELL: code
+
+# BAD: pipeline builds its own low-level pieces
+class SMTPMailer:
+    def send(self, subject, body):
+        return f"email: {subject}"
+
+
+class TrainerBad:
+    def run(self):
+        mailer = SMTPMailer()          # hidden concrete dependency
+        return mailer.send("done", "training finished")
+
+
+print("TrainerBad hides its mailer -> hard to test or swap.")
+
+
+# GOOD: depend on an abstraction, inject the concrete notifier
+class Notifier:
+    def notify(self, message):
+        raise NotImplementedError
+
+
+class EmailNotifier(Notifier):
+    def notify(self, message):
+        return f"email sent: {message}"
+
+
+class LogNotifier(Notifier):
+    def notify(self, message):
+        return f"logged: {message}"
+
+
+class Trainer:
+    def __init__(self, notifier: Notifier):
+        self.notifier = notifier       # abstraction injected
+
+    def run(self):
+        return self.notifier.notify("training finished")
+
+
+print(Trainer(EmailNotifier()).run())
+print(Trainer(LogNotifier()).run())
+
+## CELL: md
+
+**Explanation.** `Trainer` depends on the `Notifier` abstraction; concrete notifiers
+are injected. Testing with a fake notifier is trivial. High-level workflow code and
+low-level infrastructure both point at the interface — that is DIP.
+
+### G. Expert Example — DIP across a small ML system
+
+## CELL: code
+
+# Abstractions
+class DatasetSource:
+    def load(self) -> list[dict]:
+        raise NotImplementedError
+
+
+class ModelBackend:
+    def fit(self, rows: list[dict]) -> None:
+        raise NotImplementedError
+
+    def predict(self, row: dict) -> float:
+        raise NotImplementedError
+
+
+# Low-level implementations (both depend on the abstractions above)
+class CsvSource(DatasetSource):
+    def __init__(self, rows: list[dict]) -> None:
+        self._rows = rows
+
+    def load(self) -> list[dict]:
+        return list(self._rows)
+
+
+class LinearBackend(ModelBackend):
+    def fit(self, rows):
+        n = len(rows)
+        mean_x = sum(r["x"] for r in rows) / n
+        mean_y = sum(r["y"] for r in rows) / n
+        slope = sum((r["x"] - mean_x) * (r["y"] - mean_y) for r in rows) / \
+                sum((r["x"] - mean_x) ** 2 for r in rows)
+        self.intercept, self.slope = mean_y - slope * mean_x, slope
+
+    def predict(self, row):
+        return self.intercept + self.slope * row["x"]
+
+
+# High-level orchestration: depends only on the abstractions
+class Pipeline:
+    def __init__(self, source: DatasetSource, backend: ModelBackend):
+        self.source = source
+        self.backend = backend
+
+    def run(self, row: dict) -> float:
+        rows = self.source.load()
+        self.backend.fit(rows)
+        return self.backend.predict(row)
+
+
+rows = [{"x": 1.0, "y": 2.0}, {"x": 2.0, "y": 4.0}, {"x": 3.0, "y": 6.0}]
+pipeline = Pipeline(CsvSource(rows), LinearBackend())
+print("Prediction for x=4:", round(pipeline.run({"x": 4.0}), 2))
+
+## CELL: md
+
+**Explanation.** The high-level `Pipeline` knows only `DatasetSource` and
+`ModelBackend` — abstractions. Swapping CSV for a database source, or linear for
+ridge regression, is pure injection. Every arrow in the dependency graph points at
+an abstraction. Notebook 09's capstone uses exactly this structure.
+
+### I. Common Mistakes
+
+- ❌ Confusing DIP with dependency *injection* — injection is the mechanism, DIP
+  is the principle (depend on abstractions).
+- ❌ Creating abstractions nobody needs — DIP without a second implementation is
+  speculative.
+- ❌ Injecting concrete classes and calling it DIP.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Refactor a `WeatherApp` that builds its own `WeatherApi` inside the constructor so
+the API is injected behind a `WeatherSource` abstraction.
+
+**Challenge exercise**
+
+Design an `ExperimentTracker` abstraction (log_metric, log_param, save) with
+`InMemoryTracker` and `JsonTracker` implementations, injected into an `Experiment`.
+Run both trackers.
+
+### K. Quick Review
+
+- High-level modules depend on abstractions, not low-level modules.
+- Dependency injection is the mechanism that realises DIP.
+- Both sides point at the interface.
+- DIP makes swapping infrastructure trivial.
+- Don't abstract speculatively — abstract when a second implementation appears.
+
+---
+
+## 6.7 Design Patterns — Introduction
+
+### A. Learning Objectives
+
+- Explain what a design pattern is and why they exist.
+- Apply the "pattern first, or problem first?" judgement.
+
+### B. Theory
+
+A **design pattern** is a proven, reusable solution to a recurring design problem —
+a named shape of classes and their interactions. Patterns are not code to copy;
+they are *vocabulary* for design decisions.
+
+We cover four patterns that Data Science code genuinely uses:
+
+| Pattern | Solves | Section |
+|---------|--------|---------|
+| **Factory** | Creating objects without naming concrete classes at the call site | 6.8 |
+| **Singleton** | One shared instance (use with care!) | 6.9 |
+| **Strategy** | Swappable algorithms behind one interface | 6.10 |
+| **Repository** | A clean data-access layer hiding the storage details | 6.11 |
+
+> ⚠️ **Judgement call:** patterns exist to solve real problems. If you cannot name
+> the problem, the pattern is over-engineering. The best sign a pattern is needed:
+> you have *already* felt the pain (repeated `if/elif` for object creation,
+> hard-to-swap algorithms, storage code tangled with business logic).
+
+### C. Key Terms
+
+| Term | Meaning |
+|------|---------|
+| **Pattern** | A named, reusable design solution. |
+| **Creational pattern** | How objects are created (Factory, Singleton). |
+| **Behavioural pattern** | How objects cooperate (Strategy). |
+| **Structural pattern** | How objects are composed (Repository organises access). |
+
+---
+
+## 6.8 Factory Pattern
+
+### A. Learning Objectives
+
+- Use a factory to create objects based on a key or configuration.
+- Explain when a factory beats `if/elif` chains at the call site.
+
+### B. Theory
+
+A **factory** is a function or class that *creates objects*, deciding which class to
+instantiate from a key, a config, or a string. Benefits:
+
+1. Callers stop writing `if model_type == ...` chains.
+2. Creation logic lives in one place.
+3. Adding a new product = adding a registration (OCP-friendly).
+
+Shapes: a plain factory *function*, a factory *class*, or a registry of
+`name -> class` (recall `ModelRegistry` in Notebook 02).
+
+### E. Beginner Example — from if/elif to factory
+
+## CELL: code
+
+# BAD: callers everywhere write this chain
+def create_model_bad(model_type):
+    if model_type == "linear":
+        return {"kind": "linear"}
+    elif model_type == "tree":
+        return {"kind": "tree"}
+    else:
+        raise ValueError(f"unknown {model_type}")
+
+
+print("if/elif chains are copy-pasted across the codebase.")
+
+## CELL: md
+
+## CELL: code
+
+class ModelFactory:
+    """One place that knows how to build every model."""
+
+    @staticmethod
+    def create(model_type: str):
+        if model_type == "linear":
+            return LinearModel()
+        if model_type == "tree":
+            return TreeModel()
+        raise ValueError(f"unknown model type: {model_type!r}")
+
+
+class LinearModel:
+    def __init__(self):
+        self.name = "linear"
+
+    def fit(self, X, y):
+        return self
+
+
+class TreeModel:
+    def __init__(self):
+        self.name = "tree"
+
+    def fit(self, X, y):
+        return self
+
+
+for kind in ["linear", "tree"]:
+    model = ModelFactory.create(kind)
+    print(f"{kind} -> {type(model).__name__}, name={model.name}")
+
+## CELL: md
+
+**Explanation.** The call site becomes one line: `ModelFactory.create("linear")`.
+The chain lives in exactly one place. Adding `"forest"` means one new class and one
+new branch in the factory — or better, a registry (next).
+
+### F. Intermediate Example — registry-based factory
+
+## CELL: code
+
+class ModelRegistryFactory:
+    """A factory driven by a registry: add classes, never edit the factory."""
+
+    _registry: dict[str, type] = {}
+
+    @classmethod
+    def register(cls, name: str, model_class: type) -> None:
+        cls._registry[name] = model_class
+
+    @classmethod
+    def create(cls, name: str):
+        if name not in cls._registry:
+            raise KeyError(f"unknown model {name!r}; available: {sorted(cls._registry)}")
+        return cls._registry[name]()
+
+    @classmethod
+    def available(cls) -> list[str]:
+        return sorted(cls._registry)
+
+
+# Registering new model types -- extension without modifying the factory
+ModelRegistryFactory.register("linear", LinearModel)
+ModelRegistryFactory.register("tree", TreeModel)
+
+
+class ForestModel:
+    def __init__(self):
+        self.name = "forest"
+
+
+ModelRegistryFactory.register("forest", ForestModel)   # new model: just register
+
+print("Available:", ModelRegistryFactory.available())
+for kind in ModelRegistryFactory.available():
+    print(" created:", type(ModelRegistryFactory.create(kind)).__name__)
+
+## CELL: md
+
+**Explanation.** The registry *is* the factory: `create` looks up a name in a dict
+of classes. New models are added by registration — the factory itself never changes
+(OCP). This is how real ML libraries register estimators, and it is what Notebook
+08's model zoo will use.
+
+### G. Expert Example — factory with configuration validation
+
+## CELL: code
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    """Immutable description of what to build."""
+
+    kind: str
+    params: dict[str, object] = field(default_factory=dict)
+
+
+class ModelFactory:
+    """Creates models from specs, validating unknown kinds early."""
+
+    _registry: dict[str, type] = {}
+
+    @classmethod
+    def register(cls, name: str, model_class: type) -> None:
+        cls._registry[name] = model_class
+
+    @classmethod
+    def create(cls, spec: ModelSpec):
+        if spec.kind not in cls._registry:
+            raise ValueError(
+                f"unknown model kind {spec.kind!r}; "
+                f"available: {sorted(cls._registry)}"
+            )
+        model_class = cls._registry[spec.kind]
+        return model_class(**spec.params)   # params become constructor kwargs
+
+
+class LogisticRegression:
+    def __init__(self, penalty: str = "l2", C: float = 1.0) -> None:
+        self.penalty = penalty
+        self.C = C
+
+    def __repr__(self) -> str:
+        return f"LogisticRegression(penalty={self.penalty!r}, C={self.C})"
+
+
+ModelFactory.register("logistic", LogisticRegression)
+
+spec = ModelSpec("logistic", {"penalty": "l1", "C": 0.5})
+print(ModelFactory.create(spec))
+
+try:
+    ModelFactory.create(ModelSpec("knn"))
+except ValueError as error:
+    print("Early failure:", error)
+
+## CELL: md
+
+**Explanation.** A `ModelSpec` (a frozen dataclass — Notebook 05) carries both the
+kind and the parameters. The factory validates the kind up front and passes params
+as constructor kwargs. Invalid configurations fail *at creation*, before any
+training loop touches them. Factories + dataclass specs = clean experiment configs.
+
+### I. Common Mistakes
+
+- ❌ Factories for a single class — just call the constructor.
+- ❌ Building a factory that still needs editing for every new class (use a registry).
+- ❌ Swallowing unknown keys silently — fail fast with a clear message.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `ShapeFactory.create(name, *args)` returning `Circle`, `Square` or
+`Triangle`. Handle the unknown case with a clear error.
+
+**Challenge exercise**
+
+Create a registry-based `MetricFactory` where metrics register themselves
+(`@staticmethod register` called after class definition). Add MSE, MAE and R2;
+create all three from names in a loop.
+
+### K. Quick Review
+
+- Factory = one place that decides which class to instantiate.
+- Registry-based factories are OCP-friendly: add, don't edit.
+- Factories centralise creation and make call sites one line.
+- Validate configuration at creation time.
+- Don't factory-ify everything — use it when creation logic repeats.
+
+---
+
+## 6.9 Singleton Pattern
+
+### A. Learning Objectives
+
+- Implement a singleton (one instance for the whole program).
+- Explain its **limitations** and when it is (and is not) appropriate.
+
+### B. Theory
+
+The **Singleton** guarantees a class has exactly **one instance**, shared by all
+callers. Common uses: a global configuration, a shared logger, a connection pool.
+
+```python
+class Config:
+    _instance = None
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+```
+
+⚠️ **Limitations — read before using:**
+
+1. **Hidden global state** — any code can mutate the singleton; bugs become
+   "who changed the config?" mysteries.
+2. **Hard to test** — tests share state across cases unless you reset it.
+3. **Tight coupling** — classes referencing the singleton are coupled to it.
+4. **Not thread-safe** out of the box.
+
+**Appropriate use:** true global, read-mostly state (config, logger, registry).
+**Inappropriate use:** anything that could just be *injected* (Notebook 05) —
+prefer passing an object in over reaching for a global.
+
+### E. Beginner Example — the classic singleton
+
+## CELL: code
+
+class Config:
+    """A process-wide configuration. Only one instance may exist."""
+
+    _instance = None
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+            cls._instance.settings = {}
+        return cls._instance
+
+    def set(self, key, value):
+        self.settings[key] = value
+
+    def get(self, key, default=None):
+        return self.settings.get(key, default)
+
+
+a = Config()
+b = Config()
+print("Same instance?", a is b)      # True
+
+a.set("learning_rate", 0.01)
+print("b sees a's setting:", b.get("learning_rate"))   # shared state
+
+## CELL: md
+
+**Explanation.** Both `Config()` calls return the *same* object — `__new__` returns
+the stored instance on every call. That is the singleton guarantee: one instance,
+globally visible. For a configuration object, that property is genuinely useful.
+
+### F. Intermediate Example — singleton logger with reset for tests
+
+## CELL: code
+
+class Logger:
+    """A process-wide logger singleton with a reset() for testing."""
+
+    _instance = None
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+            cls._instance.messages = []
+        return cls._instance
+
+    def info(self, message):
+        self.messages.append(f"[INFO] {message}")
+
+    def error(self, message):
+        self.messages.append(f"[ERROR] {message}")
+
+    def dump(self):
+        return list(self.messages)
+
+    def reset(self):
+        """Clear history -- essential so tests do not leak state."""
+        self.messages = []
+
+
+log1 = Logger()
+log2 = Logger()
+log1.info("training started")
+log2.error("out of memory")
+print("All messages (from either handle):", log1.dump())
+print("Same object:", log1 is log2)
+
+# Testing consideration: reset between tests
+log1.reset()
+print("After reset:", log1.dump())
+
+## CELL: md
+
+**Explanation.** Any code can write to the shared log through the same instance —
+convenient for a logger. But note the `reset()` method: without it, unit tests
+would leak messages into each other. That is the singleton's testing tax.
+
+### G. Expert Example — singleton done responsibly + the alternative
+
+## CELL: code
+
+class ExperimentContext:
+    """Singleton holding process-wide experiment metadata.
+
+    Appropriate because it is (1) genuinely global, (2) mostly read after
+    setup, and (3) used by many decoupled parts (loggers, trackers, reporters).
+    """
+
+    _instance = None
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+            cls._instance.reset()
+        return cls._instance
+
+    def reset(self) -> None:
+        self.experiment_id: str | None = None
+        self.config: dict[str, object] = {}
+
+    def start(self, experiment_id: str, config: dict[str, object]) -> None:
+        self.experiment_id = experiment_id
+        self.config = dict(config)
+
+    @property
+    def active(self) -> bool:
+        return self.experiment_id is not None
+
+    def describe(self) -> str:
+        return f"experiment={self.experiment_id}, config={self.config}"
+
+
+ctx1 = ExperimentContext()
+ctx2 = ExperimentContext()
+print("Single instance:", ctx1 is ctx2)
+
+ctx1.start("exp_2026", {"model": "linear", "seed": 42})
+print("Any handle sees it:", ctx2.describe())
+
+
+# THE ALTERNATIVE: prefer injection for most "global-ish" needs
+class Experiment:
+    def __init__(self, context=None):
+        self.context = context or ExperimentContext()   # injected, testable
+
+    def run(self):
+        return self.context.describe() if self.context.active else "no active experiment"
+
+
+print(Experiment().run())
+
+## CELL: md
+
+**Explanation.** The singleton context is *genuinely* global (every part of the
+system wants the same experiment metadata) and mostly read-only after setup. Still,
+the example shows the softer alternative — injecting a context — which keeps the
+benefit while making the dependency explicit and the class testable. **Prefer
+injection; reach for a singleton only when the global truly is global.**
+
+### I. Common Mistakes
+
+- ❌ Using singletons for everything "global-ish" — injection is usually better.
+- ❌ Ignoring test pollution (singleton state leaks between tests).
+- ❌ Ignoring thread safety in multi-threaded code (use a lock in `__new__`).
+- ❌ Forgetting `reset()` — the testing escape hatch.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Implement a `Settings` singleton with `set`/`get`; verify two references are the
+same object.
+
+**Challenge exercise**
+
+Implement a thread-safe singleton `DatabasePool` using a `threading.Lock` in
+`__new__`, then explain in a Markdown cell when you would (and would not) use it.
+
+### K. Quick Review
+
+- Singleton = exactly one instance, shared program-wide.
+- Implemented via `__new__` caching the instance.
+- Hidden global state + test pollution are real costs.
+- Appropriate for read-mostly globals (config, logger, registry).
+- When in doubt, inject an instance instead.
+
+---
+
+## 6.10 Strategy Pattern
+
+### A. Learning Objectives
+
+- Model interchangeable algorithms as a family of classes.
+- Swap strategies at runtime via injection.
+
+### B. Theory
+
+The **Strategy pattern** wraps algorithms in classes that share an interface, and
+lets the client choose which algorithm to use — at construction time or even at
+runtime. You already met the mechanics: duck typing (03), OCP (06.3), composition
+(05.4). The Strategy pattern is simply their *named* combination.
+
+```mermaid
+flowchart LR
+    Client[Pipeline] --> S[Strategy interface]
+    S --> A[Strategy A]
+    S --> B[Strategy B]
+```
+
+### E. Beginner Example
+
+## CELL: code
+
+class SortStrategy:
+    """Interface: every strategy answers 'sort this list'."""
+
+    def sort(self, items):
+        raise NotImplementedError
+
+
+class AscendingSort(SortStrategy):
+    def sort(self, items):
+        return sorted(items)
+
+
+class DescendingSort(SortStrategy):
+    def sort(self, items):
+        return sorted(items, reverse=True)
+
+
+class Sorter:
+    """A sorter whose algorithm is a swappable strategy."""
+
+    def __init__(self, strategy: SortStrategy):
+        self.strategy = strategy
+
+    def run(self, items):
+        return self.strategy.sort(items)
+
+
+numbers = [3, 1, 4, 1, 5]
+print("ascending :", Sorter(AscendingSort()).run(numbers))
+print("descending:", Sorter(DescendingSort()).run(numbers))
+
+## CELL: md
+
+**Explanation.** The algorithm (how to sort) is a strategy; the `Sorter` is the
+context that uses it. Choose the strategy at construction. Adding `BubbleSort`
+later is a new class — nothing else changes.
+
+### F. Intermediate Example — imputation strategies
+
+## CELL: code
+
+class Imputer:
+    """Strategy interface for filling missing values."""
+
+    def fill(self, column):
+        raise NotImplementedError
+
+
+class MeanImputer(Imputer):
+    def fill(self, column):
+        present = [v for v in column if v is not None]
+        mean = sum(present) / len(present)
+        return [mean if v is None else v for v in column]
+
+
+class MedianImputer(Imputer):
+    def fill(self, column):
+        present = sorted(v for v in column if v is not None)
+        n = len(present)
+        median = present[n // 2] if n % 2 else (present[n // 2 - 1] + present[n // 2]) / 2
+        return [median if v is None else v for v in column]
+
+
+class ConstantImputer(Imputer):
+    def __init__(self, value=0.0):
+        self.value = value
+
+    def fill(self, column):
+        return [self.value if v is None else v for v in column]
+
+
+class Cleaner:
+    def __init__(self, strategy: Imputer):
+        self.strategy = strategy
+
+    def clean(self, column):
+        return self.strategy.fill(column)
+
+
+column = [10.0, None, 30.0, None, 50.0]
+for strategy in [MeanImputer(), MedianImputer(), ConstantImputer(-1.0)]:
+    print(f"{type(strategy).__name__:>16}: {Cleaner(strategy).clean(column)}")
+
+## CELL: md
+
+**Explanation.** This is the OCP example from 6.3 wearing the Strategy name. Each
+imputation rule is a strategy; the cleaner is the context. Swap the strategy to
+change behaviour — no edits, no `if/elif`.
+
+### G. Expert Example — strategy selected by configuration
+
+## CELL: code
+
+class ScalingStrategy:
+    def apply(self, values: list[float]) -> list[float]:
+        raise NotImplementedError
+
+
+class MinMaxScaler(ScalingStrategy):
+    def apply(self, values):
+        lo, hi = min(values), max(values)
+        return [(v - lo) / (hi - lo) if lo != hi else 0.0 for v in values]
+
+
+class ZScoreScaler(ScalingStrategy):
+    def apply(self, values):
+        import statistics
+        mean = statistics.mean(values)
+        stdev = statistics.stdev(values) if len(values) > 1 else 1.0
+        return [(v - mean) / stdev for v in values]
+
+
+class Standardizer:
+    """Context: applies whichever scaling strategy it was given."""
+
+    def __init__(self, strategy: ScalingStrategy) -> None:
+        self.strategy = strategy
+
+    def transform(self, values: list[float]) -> list[float]:
+        return self.strategy.apply(values)
+
+
+values = [1.0, 2.0, 3.0, 4.0, 5.0]
+strategies = {
+    "minmax": MinMaxScaler(),
+    "zscore": ZScoreScaler(),
+}
+
+config = "minmax"     # imagine this comes from a config file
+scaler = Standardizer(strategies[config])
+print("config =", config, "->", [round(v, 3) for v in scaler.transform(values)])
+
+config = "zscore"
+scaler = Standardizer(strategies[config])
+print("config =", config, "->", [round(v, 3) for v in scaler.transform(values)])
+
+## CELL: md
+
+**Explanation.** The strategy is chosen from a *configuration*, not hard-coded —
+exactly how production pipelines pick preprocessors. A factory (6.8) could build
+the right strategy from a string; the context stays oblivious. Strategy + Factory +
+configuration is the heart of configurable ML systems.
+
+### I. Common Mistakes
+
+- ❌ Using a strategy when the algorithm is trivial — a function parameter is enough.
+- ❌ Making strategies stateful when callers expect pure algorithms.
+- ❌ Forgetting the context should depend on the *interface*, not a concrete strategy.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `DiscountStrategy` interface with `PercentDiscount` and `FixedDiscount`,
+and a `Checkout` context that applies the strategy to a total.
+
+**Challenge exercise**
+
+Create `EncodingStrategy` with `OneHotEncoding` and `LabelEncoding` implementations
+and a `FeatureEncoder` context. Apply both to a list of categories and print results.
+
+### K. Quick Review
+
+- Strategy = swappable algorithms behind one interface.
+- The context composes a strategy; strategies are injected.
+- Runtime swapping = change the strategy object.
+- Strategy + Factory + config = configurable pipelines.
+- Use it when algorithms vary or will vary.
+
+---
+
+## 6.11 Repository Pattern
+
+### A. Learning Objectives
+
+- Use a repository to separate data access from business logic.
+- Swap storage backends (memory, file, database) behind one interface.
+
+### B. Theory
+
+A **repository** mediates between your domain objects and the storage. Instead of
+`Experiment` talking to CSV files directly, it talks to an `ExperimentRepository`
+whose job is: "give me experiments, save experiments". The rest of the code never
+knows (or cares) whether storage is memory, files or a database.
+
+Benefits: testability (fake repo), swappability (new backend), and clean separation
+(DIP from 6.6).
+
+### E. Beginner Example
+
+## CELL: code
+
+class ExperimentRepository:
+    """Interface for saving and loading experiments."""
+
+    def save(self, experiment) -> None:
+        raise NotImplementedError
+
+    def find_by_id(self, experiment_id):
+        raise NotImplementedError
+
+
+class InMemoryRepository(ExperimentRepository):
+    """Storage = a plain dictionary. Perfect for tests and demos."""
+
+    def __init__(self):
+        self._store = {}
+
+    def save(self, experiment):
+        self._store[experiment.experiment_id] = experiment
+
+    def find_by_id(self, experiment_id):
+        return self._store.get(experiment_id)
+
+    def count(self):
+        return len(self._store)
+
+
+class Experiment:
+    def __init__(self, experiment_id, name):
+        self.experiment_id = experiment_id
+        self.name = name
+        self.metrics = {}
+
+    def __repr__(self):
+        return f"Experiment({self.experiment_id!r}, {self.name!r})"
+
+
+repo = InMemoryRepository()
+exp = Experiment("exp-1", "baseline")
+exp.metrics["accuracy"] = 0.9
+repo.save(exp)
+
+loaded = repo.find_by_id("exp-1")
+print("Loaded:", loaded, "| accuracy:", loaded.metrics["accuracy"])
+print("Missing id ->", repo.find_by_id("nope"))
+
+## CELL: md
+
+**Explanation.** The repository owns *how* experiments are stored. The rest of the
+program calls `save`/`find_by_id` and never touches the dictionary. Swapping in a
+file-backed repo later changes nothing for callers.
+
+### F. Intermediate Example — JSON-backed repository
+
+## CELL: code
+
+import json
+import os
+
+
+class JsonExperimentRepository(ExperimentRepository):
+    """Storage = a JSON file. Same interface as InMemoryRepository."""
+
+    def __init__(self, path):
+        self.path = path
+        self._ensure_file()
+
+    def _ensure_file(self):
+        if not os.path.exists(self.path):
+            with open(self.path, "w", encoding="utf-8") as f:
+                json.dump({}, f)
+
+    def save(self, experiment):
+        data = self._load()
+        data[experiment.experiment_id] = {
+            "name": experiment.name,
+            "metrics": experiment.metrics,
+        }
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+
+    def find_by_id(self, experiment_id):
+        data = self._load()
+        record = data.get(experiment_id)
+        if record is None:
+            return None
+        exp = Experiment(experiment_id, record["name"])
+        exp.metrics = record["metrics"]
+        return exp
+
+    def _load(self):
+        with open(self.path, encoding="utf-8") as f:
+            return json.load(f)
+
+
+import os
+import tempfile
+
+json_path = os.path.join(tempfile.mkdtemp(prefix="course_repo_"), "experiments.json")
+repo = JsonExperimentRepository(json_path)
+exp = Experiment("exp-json-1", "forest")
+exp.metrics["f1"] = 0.87
+repo.save(exp)
+
+loaded = repo.find_by_id("exp-json-1")
+print("From JSON:", loaded, "| f1:", loaded.metrics["f1"])
+
+## CELL: md
+
+**Explanation.** `JsonExperimentRepository` has the *same interface* as the
+in-memory version — swapping backends is invisible to callers. Storage format
+details (JSON serialisation, file handling) live entirely inside the repository.
+
+### G. Expert Example — repository with metrics updates
+
+## CELL: code
+
+class ExperimentTracker:
+    """Domain service: uses a repository, knows nothing about storage."""
+
+    def __init__(self, repository: ExperimentRepository) -> None:
+        self.repository = repository
+
+    def start(self, experiment_id: str, name: str) -> Experiment:
+        experiment = Experiment(experiment_id, name)
+        self.repository.save(experiment)
+        return experiment
+
+    def log_metric(self, experiment: Experiment, key: str, value: float) -> None:
+        experiment.metrics[key] = value
+        self.repository.save(experiment)   # persist the update
+
+    def get(self, experiment_id: str):
+        return self.repository.find_by_id(experiment_id)
+
+
+def demo_with(repository: ExperimentRepository) -> str:
+    tracker = ExperimentTracker(repository)
+    exp = tracker.start("exp-a", "linear-vs-tree")
+    tracker.log_metric(exp, "mse", 0.12)
+    tracker.log_metric(exp, "mae", 0.08)
+    loaded = tracker.get("exp-a")
+    return f"metrics: {loaded.metrics}"
+
+
+# Same domain code, two different storage backends:
+print("in-memory:", demo_with(InMemoryRepository()))
+json_path2 = os.path.join(tempfile.mkdtemp(prefix="course_repo2_"), "experiments.json")
+print("json file:", demo_with(JsonExperimentRepository(json_path2)))
+
+## CELL: md
+
+**Explanation.** `ExperimentTracker` implements the *workflow* (start, log, fetch);
+the repository implements *storage*. Running the same tracker against memory or
+files proves the separation. In production the JSON repo becomes a SQL/NoSQL repo
+with the same interface — the domain code never notices.
+
+### I. Common Mistakes
+
+- ❌ Letting business logic leak into the repository (it should only store/load).
+- ❌ Making the repository interface match a specific backend (e.g. SQL-flavoured).
+- ❌ Skipping the interface — callers then depend on the concrete repo and
+  swapping becomes editing callers.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `StudentRepository` with `save` and `find_by_id` and an
+`InMemoryStudentRepository`; store/load a student.
+
+**Challenge exercise**
+
+Implement a `ModelRepository` with `save_model(name, artifact)` and
+`load_model(name)` backed by JSON (store the artifact as a string), plus an
+`InMemoryModelRepository`. Run the same demo code against both.
+
+### K. Quick Review
+
+- Repository = clean data-access layer between domain and storage.
+- Callers depend on the repository interface, not the backend.
+- Swapping memory ↔ file ↔ database is invisible to domain code.
+- Domain logic stays pure; storage details stay in the repo.
+- Repositories make persistence testable with fakes.
+
+---
+
+## 🏁 End of Notebook 06 — Summary & Exercise Solutions
+
+### What you learned
+
+- SOLID: SRP, OCP, LSP, ISP, DIP — and how each shows up in Data Science code.
+- Factory (with registries), Singleton (with its caveats), Strategy, Repository.
+
+### Solutions to exercises
+
+> Try the exercises first! Solutions are here only for checking.
+
+**6.2 — Beginner: split `VideoEditor`**
+
+## CELL: code
+
+class VideoLoader:
+    def load(self, path):
+        return f"loaded {path}"
+
+
+class VideoTrimmer:
+    def trim(self, video, start, end):
+        return f"trimmed {video} to {start}-{end}"
+
+
+class VideoRenderer:
+    def render(self, video):
+        return f"rendered {video}"
+
+
+class VideoUploader:
+    def upload(self, video):
+        return f"uploaded {video}"
+
+
+class ThumbnailGenerator:
+    def thumbnail(self, video):
+        return f"thumbnail for {video}"
+
+
+video = VideoLoader().load("clip.mp4")
+print(VideoTrimmer().trim(video, 0, 10))
+print(VideoRenderer().render(video))
+print(ThumbnailGenerator().thumbnail(video))
+print(VideoUploader().upload(video))
+
+## CELL: md
+
+**6.2 — Challenge: split the data pipeline god class**
+
+## CELL: code
+
+class Loader:
+    def load(self):
+        return [1, 2, None, 4]
+
+
+class Cleaner:
+    def clean(self, rows):
+        return [r for r in rows if r is not None]
+
+
+class FeatureEngineer:
+    def engineer(self, rows):
+        return [{"value": r, "squared": r ** 2} for r in rows]
+
+
+class Model:
+    def train(self, rows):
+        self.mean = sum(r["value"] for r in rows) / len(rows)
+        return self
+
+    def evaluate(self, rows):
+        errors = [abs(r["value"] - self.mean) for r in rows]
+        return sum(errors) / len(errors)
+
+
+class Saver:
+    def save(self, artifact):
+        return f"saved {artifact}"
+
+
+class Runner:
+    def __init__(self):
+        self.loader = Loader()
+        self.cleaner = Cleaner()
+        self.fe = FeatureEngineer()
+        self.model = Model()
+        self.saver = Saver()
+
+    def run(self):
+        rows = self.cleaner.clean(self.loader.load())
+        features = self.fe.engineer(rows)
+        self.model.train(features)
+        error = self.model.evaluate(features)
+        self.saver.save(self.model)
+        return error
+
+
+print(Runner().run())
+
+## CELL: md
+
+**6.3 — Beginner: add Rectangle without editing**
+
+## CELL: code
+
+from abc import ABC, abstractmethod
+
+
+class Shape(ABC):
+    @abstractmethod
+    def area(self):
+        ...
+
+
+class Circle(Shape):
+    def __init__(self, radius):
+        self.radius = radius
+
+    def area(self):
+        return 3.14 * self.radius ** 2
+
+
+class Rectangle(Shape):     # added, nothing else edited
+    def __init__(self, w, h):
+        self.w, self.h = w, h
+
+    def area(self):
+        return self.w * self.h
+
+
+def total_area(shapes):
+    return sum(s.area() for s in shapes)
+
+
+print(total_area([Circle(2), Rectangle(3, 4)]))
+
+## CELL: md
+
+**6.3 — Challenge: extensible encoders**
+
+## CELL: code
+
+class Encoder:
+    def encode(self, value):
+        raise NotImplementedError
+
+
+class JsonEncoder(Encoder):
+    def encode(self, value):
+        import json
+        return json.dumps(value)
+
+
+class CsvEncoder(Encoder):
+    def encode(self, value):
+        return ",".join(map(str, value))
+
+
+class PlainEncoder(Encoder):     # third encoder, Report untouched
+    def encode(self, value):
+        return str(value)
+
+
+class Report:
+    def __init__(self, encoder: Encoder):
+        self.encoder = encoder
+
+    def render(self, data):
+        return self.encoder.encode(data)
+
+
+print(Report(JsonEncoder()).render({"a": 1}))
+print(Report(CsvEncoder()).render([1, 2, 3]))
+print(Report(PlainEncoder()).render(42))
+
+## CELL: md
+
+**6.4 — Beginner: Penguin problem**
+
+## CELL: code
+
+# The violation: Penguin is a Bird but cannot fly.
+class Bird:
+    def fly(self):
+        return "flying"
+
+
+class Penguin(Bird):
+    def fly(self):
+        raise NotImplementedError("penguins cannot fly")
+
+
+# Better: don't put fly() on the base; use a Flyable interface.
+class Bird:
+    def eat(self):
+        return "eating"
+
+
+class Flyable:
+    def fly(self):
+        raise NotImplementedError
+
+
+class Sparrow(Bird, Flyable):
+    def fly(self):
+        return "flying"
+
+
+class Penguin(Bird):           # no fly() at all -- honest model
+    def swim(self):
+        return "swimming"
+
+
+print(Sparrow().eat(), Sparrow().fly())
+print(Penguin().eat(), Penguin().swim())
+
+## CELL: md
+
+**6.4 — Challenge: Stack and Queue honour the same contract**
+
+## CELL: code
+
+from abc import ABC, abstractmethod
+
+
+class Container(ABC):
+    @abstractmethod
+    def add(self, item):
+        ...
+
+    @abstractmethod
+    def size(self):
+        ...
+
+    @abstractmethod
+    def is_empty(self):
+        ...
+
+
+class Stack(Container):
+    def __init__(self):
+        self._items = []
+
+    def add(self, item):
+        self._items.append(item)
+
+    def pop(self):
+        return self._items.pop()
+
+    def size(self):
+        return len(self._items)
+
+    def is_empty(self):
+        return not self._items
+
+
+class Queue(Container):
+    def __init__(self):
+        self._items = []
+
+    def add(self, item):
+        self._items.append(item)
+
+    def pop(self):
+        return self._items.pop(0)
+
+    def size(self):
+        return len(self._items)
+
+    def is_empty(self):
+        return not self._items
+
+
+def drain(container: Container):
+    out = []
+    while not container.is_empty():
+        out.append(container.pop())
+    return out
+
+
+stack, queue = Stack(), Queue()
+for i in range(3):
+    stack.add(i)
+    queue.add(i)
+print(drain(stack))   # [2, 1, 0]
+print(drain(queue))   # [0, 1, 2]
+
+## CELL: md
+
+**6.5 — Beginner: segregated Vehicle interfaces**
+
+## CELL: code
+
+class Driveable:
+    def drive(self):
+        raise NotImplementedError
+
+
+class Sailable:
+    def sail(self):
+        raise NotImplementedError
+
+
+class Car(Driveable):
+    def drive(self):
+        return "driving on roads"
+
+
+class Boat(Sailable):
+    def sail(self):
+        return "sailing the sea"
+
+
+def go(vehicle: Driveable):
+    return vehicle.drive()
+
+
+print(go(Car()))
+# print(go(Boat()))  # type error: Boat has no drive()
+
+## CELL: md
+
+**6.5 — Challenge: Protocols for Trainable/Evaluable**
+
+## CELL: code
+
+from typing import Protocol, runtime_checkable
+
+
+@runtime_checkable
+class Trainable(Protocol):
+    def fit(self, X, y):
+        ...
+
+
+@runtime_checkable
+class Evaluable(Protocol):
+    def evaluate(self, X, y):
+        ...
+
+
+class MyModel:
+    def fit(self, X, y):
+        return self
+
+    def evaluate(self, X, y):
+        return 0.5
+
+
+class Metric:
+    def evaluate(self, X, y):
+        return 0.9
+
+
+print(isinstance(MyModel(), Trainable))   # True
+print(isinstance(MyModel(), Evaluable))   # True
+print(isinstance(Metric(), Trainable))    # False
+print(isinstance(Metric(), Evaluable))    # True
+
+## CELL: md
+
+**6.6 — Beginner: WeatherApp with injected source**
+
+## CELL: code
+
+class WeatherSource:
+    def fetch(self, city):
+        raise NotImplementedError
+
+
+class WeatherApi(WeatherSource):
+    def fetch(self, city):
+        return {"temp_c": 24.0}
+
+
+class FakeWeather(WeatherSource):   # for tests
+    def fetch(self, city):
+        return {"temp_c": -5.0}
+
+
+class WeatherApp:
+    def __init__(self, source: WeatherSource):
+        self.source = source
+
+    def report(self, city):
+        data = self.source.fetch(city)
+        return f"{city}: {data['temp_c']}C"
+
+
+print(WeatherApp(WeatherApi()).report("Karachi"))
+print(WeatherApp(FakeWeather()).report("Testville"))
+
+## CELL: md
+
+**6.6 — Challenge: ExperimentTracker abstraction**
+
+## CELL: code
+
+import json
+
+class ExperimentTracker:
+    def log_metric(self, name, value):
+        raise NotImplementedError
+
+    def log_param(self, name, value):
+        raise NotImplementedError
+
+    def save(self):
+        raise NotImplementedError
+
+
+class InMemoryTracker(ExperimentTracker):
+    def __init__(self):
+        self.metrics = {}
+        self.params = {}
+
+    def log_metric(self, name, value):
+        self.metrics[name] = value
+
+    def log_param(self, name, value):
+        self.params[name] = value
+
+    def save(self):
+        return {"metrics": self.metrics, "params": self.params}
+
+
+class JsonTracker(ExperimentTracker):
+    def __init__(self, path):
+        self.path = path
+        self.metrics = {}
+        self.params = {}
+
+    def log_metric(self, name, value):
+        self.metrics[name] = value
+
+    def log_param(self, name, value):
+        self.params[name] = value
+
+    def save(self):
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump({"metrics": self.metrics, "params": self.params}, f)
+        return "saved to " + self.path
+
+
+class Experiment:
+    def __init__(self, tracker: ExperimentTracker):
+        self.tracker = tracker
+
+    def run(self):
+        self.tracker.log_param("model", "linear")
+        self.tracker.log_metric("mse", 0.12)
+        return self.tracker.save()
+
+
+print(Experiment(InMemoryTracker()).run())
+import os
+import tempfile
+json_tracker_path = os.path.join(tempfile.mkdtemp(prefix="course_tracker_"), "tracker.json")
+print(Experiment(JsonTracker(json_tracker_path)).run())
+
+## CELL: md
+
+**6.8 — Beginner: ShapeFactory**
+
+## CELL: code
+
+class ShapeFactory:
+    @staticmethod
+    def create(name, *args):
+        if name == "circle":
+            return Circle(args[0])
+        if name == "square":
+            return Square(args[0])
+        if name == "triangle":
+            return Triangle(args[0], args[1])
+        raise ValueError(f"unknown shape {name!r}")
+
+
+class Circle:
+    def __init__(self, radius):
+        self.radius = radius
+
+    def area(self):
+        return 3.14 * self.radius ** 2
+
+
+class Square:
+    def __init__(self, side):
+        self.side = side
+
+    def area(self):
+        return self.side ** 2
+
+
+class Triangle:
+    def __init__(self, base, height):
+        self.base, self.height = base, height
+
+    def area(self):
+        return 0.5 * self.base * self.height
+
+
+for shape in [ShapeFactory.create("circle", 2), ShapeFactory.create("square", 3),
+              ShapeFactory.create("triangle", 4, 5)]:
+    print(type(shape).__name__, shape.area())
+
+## CELL: md
+
+**6.8 — Challenge: registry MetricFactory**
+
+## CELL: code
+
+class MetricFactory:
+    _registry = {}
+
+    @classmethod
+    def register(cls, name, metric_class):
+        cls._registry[name] = metric_class
+
+    @classmethod
+    def create(cls, name):
+        if name not in cls._registry:
+            raise ValueError(f"unknown metric {name!r}")
+        return cls._registry[name]()
+
+
+class MSE:
+    def compute(self, y_true, y_pred):
+        return sum((a - b) ** 2 for a, b in zip(y_true, y_pred)) / len(y_true)
+
+
+class MAE:
+    def compute(self, y_true, y_pred):
+        return sum(abs(a - b) for a, b in zip(y_true, y_pred)) / len(y_true)
+
+
+class R2:
+    def compute(self, y_true, y_pred):
+        mean_y = sum(y_true) / len(y_true)
+        ss_res = sum((a - b) ** 2 for a, b in zip(y_true, y_pred))
+        ss_tot = sum((a - mean_y) ** 2 for a in y_true)
+        return 1 - ss_res / ss_tot if ss_tot else 0.0
+
+
+MetricFactory.register("mse", MSE)
+MetricFactory.register("mae", MAE)
+MetricFactory.register("r2", R2)
+
+y_true = [3, -0.5, 2, 7]
+y_pred = [2.5, 0, 2.1, 7.8]
+for name in ["mse", "mae", "r2"]:
+    metric = MetricFactory.create(name)
+    print(name, round(metric.compute(y_true, y_pred), 4))
+
+## CELL: md
+
+**6.9 — Beginner: Settings singleton**
+
+## CELL: code
+
+class Settings:
+    _instance = None
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+            cls._instance._values = {}
+        return cls._instance
+
+    def set(self, key, value):
+        self._values[key] = value
+
+    def get(self, key, default=None):
+        return self._values.get(key, default)
+
+
+a = Settings()
+b = Settings()
+print(a is b)                 # True
+a.set("theme", "dark")
+print(b.get("theme"))         # dark
+
+## CELL: md
+
+**6.9 — Challenge: thread-safe DatabasePool**
+
+## CELL: code
+
+import threading
+
+class DatabasePool:
+    _instance = None
+    _lock = threading.Lock()
+
+    def __new__(cls):
+        if cls._instance is None:
+            with cls._lock:                    # guard the double-check
+                if cls._instance is None:
+                    cls._instance = super().__new__(cls)
+                    cls._instance.connections = []
+        return cls._instance
+
+    def connect(self):
+        self.connections.append("conn")
+
+    def size(self):
+        return len(self.connections)
+
+
+p1 = DatabasePool()
+p2 = DatabasePool()
+p1.connect()
+print(p1 is p2, p2.size())
+
+## CELL: md
+
+**6.10 — Beginner: DiscountStrategy**
+
+## CELL: code
+
+class DiscountStrategy:
+    def apply(self, total):
+        raise NotImplementedError
+
+
+class PercentDiscount(DiscountStrategy):
+    def __init__(self, percent):
+        self.percent = percent
+
+    def apply(self, total):
+        return total * (1 - self.percent / 100)
+
+
+class FixedDiscount(DiscountStrategy):
+    def __init__(self, amount):
+        self.amount = amount
+
+    def apply(self, total):
+        return max(0, total - self.amount)
+
+
+class Checkout:
+    def __init__(self, strategy: DiscountStrategy):
+        self.strategy = strategy
+
+    def total(self, price):
+        return self.strategy.apply(price)
+
+
+print(Checkout(PercentDiscount(10)).total(100))   # 90.0
+print(Checkout(FixedDiscount(25)).total(100))     # 75
+
+## CELL: md
+
+**6.10 — Challenge: EncodingStrategy**
+
+## CELL: code
+
+class EncodingStrategy:
+    def encode(self, categories):
+        raise NotImplementedError
+
+
+class OneHotEncoding(EncodingStrategy):
+    def encode(self, categories):
+        uniques = sorted(set(categories))
+        vectors = []
+        for cat in categories:
+            vectors.append([1 if cat == u else 0 for u in uniques])
+        return vectors
+
+
+class LabelEncoding(EncodingStrategy):
+    def encode(self, categories):
+        mapping = {cat: i for i, cat in enumerate(sorted(set(categories)))}
+        return [mapping[cat] for cat in categories]
+
+
+class FeatureEncoder:
+    def __init__(self, strategy: EncodingStrategy):
+        self.strategy = strategy
+
+    def encode(self, categories):
+        return self.strategy.encode(categories)
+
+
+cats = ["red", "blue", "red", "green"]
+print("one-hot:", OneHotEncoding().encode(cats))
+print("label  :", LabelEncoding().encode(cats))
+
+## CELL: md
+
+**6.11 — Beginner: StudentRepository**
+
+## CELL: code
+
+class StudentRepository:
+    def save(self, student):
+        raise NotImplementedError
+
+    def find_by_id(self, student_id):
+        raise NotImplementedError
+
+
+class InMemoryStudentRepository(StudentRepository):
+    def __init__(self):
+        self._store = {}
+
+    def save(self, student):
+        self._store[student.student_id] = student
+
+    def find_by_id(self, student_id):
+        return self._store.get(student_id)
+
+
+class Student:
+    def __init__(self, student_id, name):
+        self.student_id = student_id
+        self.name = name
+
+
+repo = InMemoryStudentRepository()
+repo.save(Student("s1", "Ayesha"))
+print(repo.find_by_id("s1").name)      # Ayesha
+print(repo.find_by_id("missing"))      # None
+
+## CELL: md
+
+**6.11 — Challenge: ModelRepository**
+
+## CELL: code
+
+import json
+
+class ModelRepository:
+    def save_model(self, name, artifact):
+        raise NotImplementedError
+
+    def load_model(self, name):
+        raise NotImplementedError
+
+
+class InMemoryModelRepository(ModelRepository):
+    def __init__(self):
+        self._store = {}
+
+    def save_model(self, name, artifact):
+        self._store[name] = artifact
+
+    def load_model(self, name):
+        return self._store.get(name)
+
+
+class JsonModelRepository(ModelRepository):
+    def __init__(self, path):
+        self.path = path
+        import os
+        if not os.path.exists(path):
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({}, f)
+
+    def save_model(self, name, artifact):
+        with open(self.path, encoding="utf-8") as f:
+            data = json.load(f)
+        data[name] = artifact
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+    def load_model(self, name):
+        with open(self.path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data.get(name)
+
+
+def demo(repo: ModelRepository):
+    repo.save_model("linear", "artifacts/linear_v1.json")
+    return repo.load_model("linear")
+
+
+print(demo(InMemoryModelRepository()))
+import os
+import tempfile
+model_repo_path = os.path.join(tempfile.mkdtemp(prefix="course_models_"), "models.json")
+print(demo(JsonModelRepository(model_repo_path)))
+
+## CELL: md
+
+---
+
+### ▶️ Next notebook
+
+Continue with **[07 — Advanced Python OOP](07_Advanced_Python_OOP.ipynb)**: custom exceptions,
+iterators and generators, context managers, callables, modules, testing, clean code
+and performance.
+
+Back to the [course README](../README.md).

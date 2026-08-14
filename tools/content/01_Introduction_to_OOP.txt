@@ -1,0 +1,1117 @@
+## CELL: md
+
+# Object-Oriented Programming in Python
+### A Complete Course for BS Data Science Students
+
+**Notebook 01 · Introduction to OOP**
+
+Welcome! This course teaches **Object-Oriented Programming (OOP) in Python** from absolute
+beginner level to professional practice, with examples taken from **Data Science** throughout.
+You already know Python basics — variables, loops, conditions, functions, lists, dictionaries
+and modules. You do **not** need any prior OOP knowledge.
+
+---
+
+### 📚 The full course at a glance
+
+```mermaid
+flowchart LR
+    A[01 Intro to OOP] --> B[02 Classes & Encapsulation]
+    B --> C[03 Inheritance & Polymorphism]
+    C --> D[04 Abstraction & Magic Methods]
+    D --> E[05 Composition, Dataclasses & Design]
+    E --> F[06 SOLID & Design Patterns]
+    F --> G[07 Advanced Python OOP]
+    G --> H[08 OOP for Data Science]
+    H --> I[09 Capstone Mini-Project]
+    I --> J[10 Final Assessment]
+```
+
+| # | Notebook | What you will learn |
+|---|----------|---------------------|
+| 01 | Introduction to OOP | What OOP is, procedural vs OOP, classes & objects, attributes, methods, `self` |
+| 02 | Classes & Encapsulation | `__init__`, instance/class/static members, encapsulation, properties |
+| 03 | Inheritance & Polymorphism | All inheritance types, overriding, `super()`, duck typing |
+| 04 | Abstraction & Magic Methods | Abstract classes, dunder methods, operator overloading |
+| 05 | Composition, Dataclasses & Design | Object relationships, `@dataclass`, type hints, class design |
+| 06 | SOLID & Design Patterns | The five SOLID principles, Factory, Singleton, Strategy, Repository |
+| 07 | Advanced Python OOP | Custom exceptions, iterators, context managers, testing, clean code |
+| 08 | OOP for Data Science | Dataset, cleaning, features, models, evaluation, pipelines |
+| 09 | Capstone Mini-Project | A complete object-oriented ML pipeline built step by step |
+| 10 | Final Assessment | MCQs, coding, debugging, design and DS exercises + solutions |
+
+---
+
+### 🧭 How to use this notebook
+
+1. **Read every Markdown cell** — the theory lives there, not in the code.
+2. **Run every code cell** (Shift+Enter in Jupyter). Every cell is safe to run.
+3. **Try the exercises** before peeking at the solutions at the end of the notebook.
+4. **Code along** — typing code yourself beats copying it.
+
+> 💡 **Callout convention used in this course**
+> - 💡 `Tip` — helpful advice
+> - ⚠️ `Warning` — something to be careful about
+> - ✅ `Check` — a quick question to test yourself
+
+---
+
+### 🎯 Course-level learning outcomes
+
+By the end of the full course you will be able to:
+
+- Explain what objects, classes, attributes, methods, inheritance, polymorphism and abstraction are.
+- Design clean classes with encapsulation, properties, type hints and docstrings.
+- Use inheritance and composition appropriately and know when each is better.
+- Apply the SOLID principles and common design patterns to Data Science code.
+- Build reusable **Data Science components** — dataset loaders, cleaners, feature engineers, models,
+  evaluators and pipelines — as well-structured classes.
+- Test classes, write custom exceptions, and follow professional Python practices.
+
+---
+
+## Module 1 · Introduction to OOP
+
+## 1.1 What is Object-Oriented Programming?
+
+### A. Learning Objectives
+
+After this section you will be able to:
+
+- Define **object**, **class**, **attribute**, and **method** in plain words.
+- Explain how OOP models the real world as *objects that combine data and behaviour*.
+- Contrast the OOP mindset with the procedural mindset.
+
+### B. Theory
+
+Real-world things have two kinds of information:
+
+1. **What they are** — their *data* (a student has a name, an ID, a GPA).
+2. **What they can do** — their *behaviour* (a student can submit an assignment, print a report).
+
+Procedural programming keeps these two ideas **separate**: data lives in variables and
+dictionaries, behaviour lives in functions that take that data as arguments.
+
+**Object-Oriented Programming (OOP)** bundles the two together. An **object** is a single
+"thing" that carries its own data **and** its own behaviour. A **class** is the blueprint
+from which objects are created.
+
+```mermaid
+flowchart LR
+    C[Class: Student<br/>blueprint] -->|instantiate| A[Object: Ayesha<br/>name='Ayesha', gpa=3.8]
+    C -->|instantiate| B[Object: Bilal<br/>name='Bilal', gpa=3.2]
+```
+
+Think of a class as a **cookie cutter** and objects as the cookies. One blueprint →
+many independent objects, each with its own data but the same set of behaviours.
+
+### C. Key Terms
+
+| Term | Definition |
+|------|------------|
+| **Class** | A blueprint or template that defines the data and behaviour of a kind of object. |
+| **Object** (instance) | One concrete "thing" created from a class, with its own data. |
+| **Attribute** | A piece of data attached to an object (e.g. `student.name`). |
+| **Method** | A function attached to a class that acts on an object (e.g. `student.describe()`). |
+| **Instantiation** | The act of creating an object from a class. |
+| **State** | The current values of an object's attributes. |
+
+### D. Syntax
+
+```python
+class ClassName:            # blueprint
+    def __init__(self, ...):# constructor: sets up a new object
+        self.attribute = ...# data
+
+    def method(self):        # behaviour
+        ...                  # code that can use self.attribute
+
+object_name = ClassName(...) # instantiation
+```
+
+### ✅ Quick Check
+
+1. In your own words: what is the difference between a *class* and an *object*?
+2. Which of these is data and which is behaviour for a `Movie` object:
+   the *runtime in minutes*, or the ability to *print its poster description*?
+
+---
+
+## 1.2 Procedural vs Object-Oriented Programming
+
+### A. Learning Objectives
+
+- Write the same small program in procedural style and in OOP style.
+- Compare both styles on readability, organisation and reuse.
+
+### B. Theory
+
+The same problem can be solved with functions (procedural) or with classes (OOP).
+Neither is "wrong" — but as programs grow, OOP helps you group related data and
+behaviour in one place, so code is easier to read, extend and test.
+
+| Aspect | Procedural | Object-Oriented |
+|--------|-----------|-----------------|
+| Data | Lives in variables / dictionaries | Lives inside objects |
+| Behaviour | Free functions `average_gpa(records)` | Methods `student.describe()` |
+| Organisation | Data and functions are separate | Data + behaviour bundled |
+| Reuse | Copy/paste data structures | Inheritance & composition |
+| Typical size | Great for small scripts | Scales better to big systems |
+
+### E. Beginner Example — the same task, two styles
+
+**Step 1 — Procedural style:** data in a list of dictionaries, behaviour in functions.
+
+## CELL: code
+
+# Data (procedural style): plain dictionaries, kept apart from the functions
+students = [
+    {"name": "Ayesha", "gpa": 3.8, "course": "Data Science"},
+    {"name": "Bilal",  "gpa": 3.2, "course": "Data Science"},
+    {"name": "Chloe",  "gpa": 2.9, "course": "Statistics"},
+    {"name": "Danish", "gpa": 3.5, "course": "Computer Science"},
+]
+
+# Behaviour (procedural style): free functions that must know the dict structure
+def average_gpa(records, min_gpa=0.0):
+    """Return the average GPA of students whose GPA is at least min_gpa."""
+    selected = [r["gpa"] for r in records if r["gpa"] >= min_gpa]
+    return sum(selected) / len(selected) if selected else 0.0
+
+def count_passing(records):
+    """Count students with GPA >= 3.0."""
+    return sum(1 for r in records if r["gpa"] >= 3.0)
+
+print(f"Average GPA (all students): {average_gpa(students):.2f}")
+print(f"Average GPA (GPA >= 3.0):   {average_gpa(students, 3.0):.2f}")
+print(f"Number of passing students: {count_passing(students)}")
+
+## CELL: md
+
+**Explanation.** The data (`students`) and the functions (`average_gpa`,
+`count_passing`) are completely separate. Every function must remember the exact
+dictionary keys (`"gpa"`, `"course"`). If you add a field, every function that
+cares about it must change. For one script this is fine — for a large project it
+gets messy.
+
+**Step 2 — OOP style:** the same program, with data and behaviour in one class.
+
+## CELL: code
+
+class Student:
+    """A student record that bundles data and behaviour together."""
+
+    def __init__(self, name, gpa, course):
+        self.name = name     # attribute: data
+        self.gpa = gpa       # attribute: data
+        self.course = course # attribute: data
+
+    def is_passing(self):
+        """Return True when the GPA is at least 3.0."""
+        return self.gpa >= 3.0
+
+    def describe(self):
+        """Return a one-line human-readable description."""
+        return f"{self.name} studies {self.course} with GPA {self.gpa}"
+
+# Create four objects from the blueprint
+students = [
+    Student("Ayesha", 3.8, "Data Science"),
+    Student("Bilal",  3.2, "Data Science"),
+    Student("Chloe",  2.9, "Statistics"),
+    Student("Danish", 3.5, "Computer Science"),
+]
+
+# Ask each object to answer for itself -- no dict keys to remember
+passing = [s for s in students if s.is_passing()]
+print(f"Number of passing students: {len(passing)}")
+for s in passing:
+    print(" -", s.describe())
+
+## CELL: md
+
+**Explanation.** Each `Student` object carries its own `name`, `gpa` and
+`course`, and knows how to answer `is_passing()` and `describe()` for itself.
+The loop code is shorter and reads almost like English. If `Student` gains a new
+field (say `attendance`), only the class needs to change — the loop stays the same.
+
+### F. Intermediate Example — growing the program
+
+Suppose we now need a second concept: a **course** with enrolled students.
+In procedural style we would add yet another dictionary structure and more
+functions. With classes, we simply make a second class that works together
+with `Student`.
+
+## CELL: code
+
+class Course:
+    """A course that can enroll students and report statistics."""
+
+    def __init__(self, code, title):
+        self.code = code
+        self.title = title
+        self.students = []   # a course starts with no students
+
+    def enroll(self, student):
+        """Add a Student object to the course."""
+        self.students.append(student)
+
+    def average_gpa(self):
+        """Average GPA of enrolled students (0.0 when empty)."""
+        if not self.students:
+            return 0.0
+        return sum(s.gpa for s in self.students) / len(self.students)
+
+    def roster(self):
+        """Return a list of one-line descriptions of enrolled students."""
+        return [s.describe() for s in self.students]
+
+ds_course = Course("DS101", "Data Science Fundamentals")
+for name, gpa in [("Ayesha", 3.8), ("Bilal", 3.2), ("Chloe", 2.9)]:
+    ds_course.enroll(Student(name, gpa, "Data Science"))
+
+print(f"{ds_course.title} average GPA: {ds_course.average_gpa():.2f}")
+for line in ds_course.roster():
+    print(" -", line)
+
+## CELL: md
+
+**Explanation.** `Course` *contains* `Student` objects — that is an example of
+**composition**, a relationship we study in detail in Notebook 05. Notice how
+`enroll()` and `average_gpa()` read like natural sentences. Each class is small
+and does one job, which makes the code easy to grow.
+
+### G. Expert Example — a professional first class
+
+Professional code uses **type hints** (so tools can check your code), **docstrings**
+(so help() works), and **guards** (so bad input raises a clear error instead of a
+confusing one). All of this is covered properly later in the course — for now,
+just notice the pattern.
+
+## CELL: code
+
+class BankAccount:
+    """A bank account with deposits, withdrawals and a balance check.
+
+    This class demonstrates professional habits: type hints, a docstring,
+    input validation and a clean public interface.
+
+    Attributes:
+        owner (str): The name of the account owner.
+        balance (float): The current balance in currency units.
+    """
+
+    def __init__(self, owner: str, initial_balance: float = 0.0) -> None:
+        """Create an account for `owner`, optionally starting with a balance.
+
+        Args:
+            owner: Account holder's name.
+            initial_balance: Starting balance; must not be negative.
+
+        Raises:
+            ValueError: If initial_balance is negative.
+        """
+        if initial_balance < 0:
+            raise ValueError("initial_balance cannot be negative")
+        self.owner = owner
+        self.balance = initial_balance
+
+    def deposit(self, amount: float) -> float:
+        """Add `amount` to the balance and return the new balance."""
+        if amount <= 0:
+            raise ValueError("deposit amount must be positive")
+        self.balance += amount
+        return self.balance
+
+    def withdraw(self, amount: float) -> float:
+        """Remove `amount` from the balance and return the new balance."""
+        if amount <= 0:
+            raise ValueError("withdrawal amount must be positive")
+        if amount > self.balance:
+            raise ValueError("insufficient funds")
+        self.balance -= amount
+        return self.balance
+
+    def __repr__(self) -> str:
+        """A precise, unambiguous representation (Notebook 04 explains this)."""
+        return f"BankAccount(owner={self.owner!r}, balance={self.balance!r})"
+
+# Using the class
+account = BankAccount("Ayesha", 100.0)
+account.deposit(50.0)
+account.withdraw(20.0)
+print(account)
+
+try:
+    account.withdraw(10_000.0)   # deliberately too much
+except ValueError as error:
+    print("Blocked:", error)
+
+## CELL: md
+
+**Explanation.** The constructor *validates* its input and raises a clear
+`ValueError` for bad values. Type hints like `owner: str` tell readers (and
+tools like `mypy`) what each argument should be. `__repr__` gives a clean
+debug print. None of this is complicated — it is simply disciplined code.
+
+### H. Data Science Example — your first `Dataset` object
+
+A **Dataset** is the single most useful object in Data Science: it wraps a table
+of rows and columns and offers convenient methods. This is a tiny preview —
+Notebook 08 builds the full version.
+
+## CELL: code
+
+import statistics  # standard library: mean, stdev, ...
+
+class Dataset:
+    """A tiny table of data with columns and rows.
+
+    Preview of the Dataset class used throughout this course.
+    """
+
+    def __init__(self, column_names, rows):
+        self.column_names = list(column_names)   # e.g. ["student", "age", "gpa"]
+        self.rows = [list(row) for row in rows]  # each row is one list of values
+
+    def head(self, n=3):
+        """Return the header plus the first `n` rows (like pandas .head())."""
+        return [self.column_names] + self.rows[:n]
+
+    def column(self, name):
+        """Return all values of one column as a list."""
+        index = self.column_names.index(name)
+        return [row[index] for row in self.rows]
+
+    def mean(self, name):
+        """Mean of a numeric column."""
+        values = self.column(name)
+        return sum(values) / len(values)
+
+    def std(self, name):
+        """Sample standard deviation of a numeric column."""
+        return statistics.stdev(self.column(name))
+
+
+data = Dataset(
+    ["student", "age", "gpa"],
+    [
+        ["Ayesha", 20, 3.8],
+        ["Bilal",  21, 3.2],
+        ["Chloe",  19, 2.9],
+        ["Danish", 22, 3.5],
+    ],
+)
+
+print("First 2 rows:", data.head(2))
+print(f"Mean GPA: {data.mean('gpa'):.2f}")
+print(f"Std of age: {data.std('age'):.2f}")
+
+## CELL: md
+
+**Explanation.** The `Dataset` object *encapsulates* a table: the raw rows live
+inside the object, and users interact through clear methods (`head`, `column`,
+`mean`, `std`). This is exactly the pattern pandas follows — and the pattern you
+will build yourself in Notebooks 08 and 09.
+
+### I. Common Mistakes
+
+- ❌ **Confusing class and object.** "`Student` is an object" is wrong —
+  `Student` is the class (blueprint); `Student("Ayesha", ...)` creates an object.
+- ❌ **Forgetting parentheses** when creating an object: `Dog` vs `Dog()`.
+- ❌ **Thinking each class must be huge.** Small focused classes are easier to
+  read, test and reuse.
+- ❌ **Putting `self` in the call.** You write `student.describe()`, never
+  `student.describe(self)`.
+- ❌ **Believing OOP is "just for big projects".** Even small Data Science scripts
+  benefit once they grow past a few functions.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Book` class with attributes `title`, `author` and `pages`.
+Add a method `is_long()` that returns `True` when `pages > 500`.
+Create two book objects and print `is_long()` for each.
+
+**Challenge exercise**
+
+Create a `Rectangle` class with `width` and `height` and methods
+`area()` and `perimeter()`. Then add a **class attribute** `shape_kind = "rectangle"`
+and a **class attribute** `count = 0` that increases every time a new Rectangle
+is created (do this inside `__init__`). Print `Rectangle.count` after creating
+three rectangles. (You will formally meet class attributes in Notebook 02.)
+
+### K. Quick Review
+
+- A **class** is a blueprint; an **object** is one concrete instance of it.
+- OOP **bundles data (attributes) and behaviour (methods)** in one place.
+- Procedural code separates data from functions; OOP keeps them together.
+- Objects are created with `ClassName(...)` — the parentheses call the constructor.
+- The same logic can be written either way; OOP shines as programs grow.
+
+---
+
+## 1.3 Classes and Objects
+
+### A. Learning Objectives
+
+- Write a class definition with `class` and create objects from it.
+- Give an object its own attributes and read/write them.
+- Explain that each object has **independent** state.
+
+### B. Theory
+
+A class definition looks like a function definition but with the keyword `class`.
+Inside the class you define **methods** — functions that describe what objects of
+this class can do. The first parameter of every method is `self`, which refers to
+the *specific object* the method was called on.
+
+When you write `rex = Dog("Rex", 3)`, Python:
+
+1. Creates a brand-new empty `Dog` object;
+2. Calls `Dog.__init__(rex, "Rex", 3)` with that object as `self`;
+3. Assigns `rex` as the name for the finished object.
+
+Two objects of the same class are **independent**: changing `rex.age` never changes
+`luna.age`.
+
+### E. Beginner Example — our very first class
+
+## CELL: code
+
+class Dog:
+    """A very simple Dog class -- the classic first class."""
+
+    def __init__(self, name, age):
+        self.name = name   # store the name on this specific dog
+        self.age = age     # store the age on this specific dog
+
+    def bark(self):
+        """Return the sound this dog makes."""
+        return "Woof!"
+
+# Create two independent objects from the Dog blueprint
+rex = Dog("Rex", 3)
+luna = Dog("Luna", 5)
+
+# Read attributes and call methods with dot notation
+print(rex.name, "is", rex.age, "years old and says:", rex.bark())
+print(luna.name, "is", luna.age, "years old and says:", luna.bark())
+
+# Objects are independent -- changing one never changes the other
+rex.age = 4
+print("After rex.age = 4 ->", rex.name, "is", rex.age, "but", luna.name, "is still", luna.age)
+print("Different objects:", rex is not luna)
+
+## CELL: md
+
+**Explanation.** `__init__` is called automatically when we build an object and
+is where we set up its data. `self.name = name` means "store the `name` argument
+on *this particular object*". Because each call to `Dog(...)` creates a new object,
+`rex` and `luna` keep completely separate data. The dot (`.`) is how we get from
+an object to its attributes and methods.
+
+### F. Intermediate Example — objects with behaviour that changes state
+
+A method may do more than return a value — it can **update** the object's own data.
+
+## CELL: code
+
+class Counter:
+    """A simple tally counter that can increment and reset."""
+
+    def __init__(self, label):
+        self.label = label   # which counter this is
+        self.value = 0       # start at zero
+
+    def increment(self):
+        """Add one to this counter's value."""
+        self.value += 1
+
+    def reset(self):
+        """Set this counter's value back to zero."""
+        self.value = 0
+
+    def show(self):
+        """Return a short report of this counter's state."""
+        return f"{self.label}: {self.value}"
+
+visits_today = Counter("visits")
+errors_today = Counter("errors")
+
+visits_today.increment()
+visits_today.increment()
+visits_today.increment()
+errors_today.increment()
+
+print(visits_today.show())   # 3 visits
+print(errors_today.show())   # 1 error
+
+visits_today.reset()
+print("After reset ->", visits_today.show())
+print("errors untouched ->", errors_today.show())
+
+## CELL: md
+
+**Explanation.** `increment()` changes the object's own `value` — the object's
+*state* evolves over time. Note that the two counters never interfere: state is
+per object. This idea — an object that remembers its own state and changes it
+through its methods — is the heart of OOP.
+
+### G. Expert Example — objects with a clean public interface
+
+Professional classes hide internal details and expose only the methods users need.
+Here the counter's *unit* is a detail; callers only see `record()`, `total()` and `reset()`.
+
+## CELL: code
+
+from collections import Counter as _Counter  # stdlib counter, renamed to avoid confusion
+
+
+class EventTracker:
+    """Track how often named events occur (e.g. clicks, API calls, model runs).
+
+    This class is a small, focused building block with a clean interface:
+    callers never touch the internal dictionary directly.
+
+    Attributes:
+        name (str): A label for this tracker (e.g. "model_training").
+    """
+
+    def __init__(self, name: str) -> None:
+        """Create an empty tracker with a human-readable name."""
+        self.name = name
+        self._counts: dict[str, int] = {}
+
+    def record(self, event: str, times: int = 1) -> None:
+        """Record that `event` happened `times` more times."""
+        self._counts[event] = self._counts.get(event, 0) + times
+
+    def total(self, event: str | None = None) -> int:
+        """Total count of `event`, or of all events when None."""
+        if event is None:
+            return sum(self._counts.values())
+        return self._counts.get(event, 0)
+
+    def reset(self) -> None:
+        """Forget all recorded events."""
+        self._counts.clear()
+
+    def report(self) -> str:
+        """A summary string, sorted by count (descending)."""
+        ranked = sorted(self._counts.items(), key=lambda kv: kv[1], reverse=True)
+        return ", ".join(f"{k}={v}" for k, v in ranked)
+
+
+tracker = EventTracker("notebook_01")
+tracker.record("cell_run")
+tracker.record("error", 2)
+tracker.record("cell_run")
+print(tracker.report())
+print("Total events:", tracker.total())
+
+## CELL: md
+
+**Explanation.** The underscore in `self._counts` is a convention meaning
+"internal — please don't touch". Users interact only with `record`, `total`,
+`reset` and `report`. This *encapsulation* (full topic in Notebook 02) makes the
+class easy to use and safe to change internally.
+
+### I. Common Mistakes
+
+- ❌ Writing `self` when you do not need it (e.g. in the function *call*).
+- ❌ Forgetting `self` as the first parameter of every method.
+- ❌ Giving two objects the same name of attribute but expecting them to share state.
+- ❌ Trying to call a method without parentheses: `rex.bark` returns the method
+  object itself, not its result.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Laptop` class with `brand`, `ram_gb` and `price` attributes and a
+method `specs()` that returns a string like `"Dell with 8 GB RAM costs 55000"`.
+Create two laptops and print both specs.
+
+**Challenge exercise**
+
+Create a `Queue` class with an internal list, plus `push(item)`, `pop()` and
+`is_empty()` methods. `pop()` should remove and return the *front* of the queue
+(`list.pop(0)`). Guard `pop()` so it raises `IndexError("queue is empty")` when
+the queue is empty. Simulate a small task queue (push 3 tasks, pop 2) and print
+the results.
+
+### K. Quick Review
+
+- `class Name:` starts a blueprint; `Name(...)` creates an object.
+- `__init__` runs automatically when an object is created.
+- Every method's first parameter is `self` — the object itself.
+- Each object has its own independent copy of the instance attributes.
+- Dot notation (`rex.name`, `rex.bark()`) reaches an object's data and behaviour.
+
+---
+
+## 1.4 Attributes and Methods
+
+### A. Learning Objectives
+
+- Distinguish **attributes** (data) from **methods** (behaviour).
+- Read, write and update attributes with dot notation.
+- Distinguish **instance attributes** from **class attributes** (briefly — full detail in Notebook 02).
+
+### B. Theory
+
+**Attributes** are the data of an object. You create them by assignment,
+usually inside `__init__`:
+
+```python
+self.name = name
+```
+
+**Methods** are the behaviour. A method is a function defined inside the class;
+its first parameter is `self`, and it can read or change the object's attributes.
+
+There are two kinds of attributes you will meet very soon:
+
+- **Instance attributes** — one copy per object (most attributes you write).
+- **Class attributes** — one copy shared by the whole class (e.g. `Dog.species = "Canis familiaris"`).
+
+### E. Beginner Example
+
+## CELL: code
+
+class Smartphone:
+    """A tiny model of a smartphone."""
+
+    # Class attribute: shared by every smartphone object
+    category = "consumer electronics"
+
+    def __init__(self, brand, storage_gb):
+        # Instance attributes: unique to each object
+        self.brand = brand
+        self.storage_gb = storage_gb
+
+    def remaining_storage(self, used_gb):
+        """Return how many GB are left after `used_gb` are taken."""
+        return self.storage_gb - used_gb
+
+
+phone_a = Smartphone("Pixel", 128)
+phone_b = Smartphone("Galaxy", 256)
+
+# Instance attributes are per object
+print(phone_a.brand, "has", phone_a.storage_gb, "GB")
+print(phone_b.brand, "has", phone_b.storage_gb, "GB")
+
+# Class attribute is shared
+print("phone_a.category:", phone_a.category)
+print("phone_b.category:", phone_b.category)
+print("Smartphone.category:", Smartphone.category)
+
+# Methods use self to access the object's own data
+print("phone_a left after 40 GB used:", phone_a.remaining_storage(40))
+
+## CELL: md
+
+**Explanation.** `category` is defined *outside* `__init__` — it belongs to the
+class and is shared. `brand` and `storage_gb` are set *inside* `__init__` with
+`self.` — each object gets its own copy. The method `remaining_storage()` reads
+`self.storage_gb`, so the same method works for both phones with their own values.
+
+### I. Common Mistakes
+
+- ❌ Writing `self.storage_gb` but assigning it on a different object or nowhere.
+- ❌ Using a class attribute where you need per-object data (changing it via one
+  object changes it for all — demonstrated properly in Notebook 02).
+- ❌ Naming attributes and methods the same (`self.head` vs `head()`).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Movie` class with `title`, `genre` and `rating` attributes and a class
+attribute `medium = "digital"`. Add a method `recommend()` that returns
+`"You might like <title>!"` when `rating >= 7` and a polite pass otherwise.
+
+**Challenge exercise**
+
+Add a **class attribute** `total_movies = 0` to `Movie`. Increment it inside
+`__init__` and print it after creating three movies. Then change the class
+attribute through the class (`Movie.medium = "streaming"`) and confirm every
+object sees the new value.
+
+### K. Quick Review
+
+- Attributes store data; methods define behaviour; both are reached with `.`.
+- Instance attributes (`self.x = ...` in `__init__`) are per object.
+- Class attributes (defined in the class body) are shared by all objects.
+- Methods always receive `self` so they can read the calling object's data.
+
+---
+
+## 1.5 The `self` Parameter
+
+### A. Learning Objectives
+
+- Explain what `self` is and why every method needs it.
+- Trace what happens when `obj.method()` is called.
+- Use `self` to read and modify an object's own attributes.
+
+### B. Theory
+
+`self` is just a name for **the object the method was called on**. When you write
+
+```python
+rex.bark()
+```
+
+Python internally calls
+
+```python
+Dog.bark(rex)
+```
+
+The object is passed automatically as the first argument, and inside the method it
+is available as `self`. You could name it anything, but **`self` is the universal
+convention — always use it.**
+
+Because each call passes the *specific* object, methods automatically operate on
+the right data: `rex.bark()` uses `rex`'s attributes, `luna.bark()` uses `luna`'s.
+
+### E. Beginner Example — proving what self is
+
+## CELL: code
+
+class Dog:
+    def __init__(self, name):
+        self.name = name
+
+    def who_am_i(self):
+        """Return the object identity of self and its name attribute."""
+        return id(self), self.name
+
+rex = Dog("Rex")
+luna = Dog("Luna")
+
+rex_id, rex_name = rex.who_am_i()
+print("Inside rex.who_am_i(): self is id", rex_id, "with name", rex_name)
+print("Outside: rex has id", id(rex))
+
+# luna is a completely different object, so self is different there too
+luna_id, luna_name = luna.who_am_i()
+print("Inside luna.who_am_i(): self is id", luna_id, "with name", luna_name)
+print("Different objects -> different self:", rex_id != luna_id)
+
+## CELL: md
+
+**Explanation.** The `id()` of `self` inside `who_am_i()` equals the `id()` of
+`rex` outside — *self is the object itself*. When we call it on `luna`, `self` is
+`luna`. This is why one method definition serves every object of the class.
+
+### F. Intermediate Example — self keeps per-object state
+
+## CELL: code
+
+class Player:
+    def __init__(self, name, health):
+        self.name = name
+        self.health = health
+
+    def take_damage(self, points):
+        self.health = max(0, self.health - points)
+
+    def heal(self, points):
+        self.health += points
+
+    def is_alive(self):
+        return self.health > 0
+
+alice = Player("Alice", 100)
+bob = Player("Bob", 100)
+
+alice.take_damage(70)      # only alice is hurt
+print(alice.name, "health:", alice.health, "| alive:", alice.is_alive())
+print(bob.name, "health:", bob.health, "| alive:", bob.is_alive())
+
+## CELL: md
+
+**Explanation.** `take_damage` modifies `self.health` — the health of *whatever
+object called it*. `bob` is untouched. This is `self` doing its job: routing each
+method call to the correct object's data.
+
+### G. Expert Example — self combined with validation and docstrings
+
+## CELL: code
+
+class Temperature:
+    """A temperature value in Celsius with safe conversion helpers."""
+
+    def __init__(self, celsius: float) -> None:
+        if celsius < -273.15:
+            raise ValueError("below absolute zero is physically impossible")
+        self.celsius = celsius
+
+    def to_fahrenheit(self) -> float:
+        """Convert this temperature to Fahrenheit."""
+        return self.celsius * 9 / 5 + 32
+
+    def to_kelvin(self) -> float:
+        """Convert this temperature to Kelvin."""
+        return self.celsius + 273.15
+
+    def __repr__(self) -> str:
+        return f"Temperature({self.celsius!r} C)"
+
+
+room = Temperature(24.0)
+print(room)
+print(f"Fahrenheit: {room.to_fahrenheit():.1f}  Kelvin: {room.to_kelvin():.1f}")
+
+## CELL: md
+
+**Explanation.** Every method uses `self` to read `self.celsius`. The class also
+*protects its data*: you cannot construct an impossible temperature. This tiny
+class shows how `self`-based design plus validation produces reliable building
+blocks you can trust in a larger system.
+
+### I. Common Mistakes
+
+- ❌ Forgetting `self` in the method *definition* → `TypeError: takes 0 positional arguments but 1 was given`.
+- ❌ Adding `self` in the method *call* → `student.describe(self)` is wrong.
+- ❌ Naming the parameter something else (works, but confuses every reader).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Car` class with `model` and `fuel` attributes. Add methods
+`drive(km)` (reduces fuel by `km * 0.1`, never below 0) and `refuel(liters)`.
+Create two cars with different starting fuel and drive only one — confirm the
+other car's fuel is unchanged.
+
+**Challenge exercise**
+
+Create a `SavingsGoal` class with a `target` and `saved` amount. Add
+`deposit(amount)` and `progress()` that returns the percentage of the
+target saved. Raise `ValueError` for negative deposits. Print progress
+before/after deposits.
+
+### K. Quick Review
+
+- `self` is the object the method was called on — passed automatically.
+- `obj.method()` is sugar for `ClassName.method(obj)`.
+- `self` is how a method reads and changes *that object's* data.
+- Always name the first parameter `self`.
+- Two objects of the same class → two different `self` values.
+
+---
+
+## 🏁 End of Notebook 01 — Summary & Exercise Solutions
+
+### What you learned today
+
+- What OOP is and how it differs from procedural programming.
+- Why OOP matters for Data Science: it organises datasets, models and pipelines
+  into reusable, readable building blocks.
+- Classes as blueprints, objects as instances, and the dot notation.
+- Attributes (data), methods (behaviour), instance vs class attributes.
+- The `self` parameter and how it routes calls to the correct object.
+
+### Solutions to exercises
+
+> Try the exercises first! Solutions are here only for checking.
+
+**1.2 — Beginner: `Book`**
+
+## CELL: code
+
+class Book:
+    def __init__(self, title, author, pages):
+        self.title = title
+        self.author = author
+        self.pages = pages
+
+    def is_long(self):
+        return self.pages > 500
+
+b1 = Book("Clean Code", "Robert Martin", 464)
+b2 = Book("Python Crash Course", "Eric Matthes", 552)
+print(b1.title, b1.is_long())   # False
+print(b2.title, b2.is_long())   # True
+
+## CELL: md
+
+**1.2 — Challenge: `Rectangle`**
+
+## CELL: code
+
+class Rectangle:
+    shape_kind = "rectangle"
+    count = 0
+
+    def __init__(self, width, height):
+        self.width = width
+        self.height = height
+        Rectangle.count += 1
+
+    def area(self):
+        return self.width * self.height
+
+    def perimeter(self):
+        return 2 * (self.width + self.height)
+
+r1 = Rectangle(3, 4)
+r2 = Rectangle(5, 6)
+r3 = Rectangle(1, 1)
+print(Rectangle.count)            # 3
+print(r2.area(), r2.perimeter())  # 30 22
+
+## CELL: md
+
+**1.3 — Beginner: `Laptop`**
+
+## CELL: code
+
+class Laptop:
+    def __init__(self, brand, ram_gb, price):
+        self.brand = brand
+        self.ram_gb = ram_gb
+        self.price = price
+
+    def specs(self):
+        return f"{self.brand} with {self.ram_gb} GB RAM costs {self.price}"
+
+print(Laptop("Dell", 8, 55000).specs())
+print(Laptop("HP", 16, 82000).specs())
+
+## CELL: md
+
+**1.3 — Challenge: `Queue`**
+
+## CELL: code
+
+class Queue:
+    def __init__(self):
+        self._items = []
+
+    def push(self, item):
+        self._items.append(item)
+
+    def pop(self):
+        if self.is_empty():
+            raise IndexError("queue is empty")
+        return self._items.pop(0)
+
+    def is_empty(self):
+        return len(self._items) == 0
+
+q = Queue()
+for task in ["train", "validate", "deploy"]:
+    q.push(task)
+print(q.pop())                    # train
+print(q.pop())                    # validate
+print("empty?", q.is_empty())     # False
+
+## CELL: md
+
+**1.4 — Beginner: `Movie`**
+
+## CELL: code
+
+class Movie:
+    medium = "digital"
+
+    def __init__(self, title, genre, rating):
+        self.title = title
+        self.genre = genre
+        self.rating = rating
+
+    def recommend(self):
+        if self.rating >= 7:
+            return f"You might like {self.title}!"
+        return f"{self.title} is not a top pick."
+
+print(Movie("Inception", "Sci-Fi", 8.8).recommend())
+
+## CELL: md
+
+**1.4 — Challenge: shared class attribute**
+
+## CELL: code
+
+class Movie:
+    medium = "digital"
+    total_movies = 0
+
+    def __init__(self, title, genre, rating):
+        self.title = title
+        self.genre = genre
+        self.rating = rating
+        Movie.total_movies += 1
+
+Movie("Inception", "Sci-Fi", 8.8)
+Movie("Arrival", "Sci-Fi", 7.9)
+Movie("Parasite", "Drama", 8.5)
+print(Movie.total_movies)                       # 3
+Movie.medium = "streaming"
+print(Movie("Her", "Romance", 8.0).medium)      # streaming
+
+## CELL: md
+
+**1.5 — Beginner: `Car`**
+
+## CELL: code
+
+class Car:
+    def __init__(self, model, fuel):
+        self.model = model
+        self.fuel = fuel
+
+    def drive(self, km):
+        self.fuel = max(0.0, self.fuel - km * 0.1)
+
+    def refuel(self, liters):
+        self.fuel += liters
+
+car_a = Car("City", 10.0)
+car_b = Car("Civic", 10.0)
+car_a.drive(50)
+print(car_a.fuel)   # 5.0
+print(car_b.fuel)   # 10.0 (untouched)
+
+## CELL: md
+
+**1.5 — Challenge: `SavingsGoal`**
+
+## CELL: code
+
+class SavingsGoal:
+    def __init__(self, target, saved=0.0):
+        self.target = target
+        self.saved = saved
+
+    def deposit(self, amount):
+        if amount < 0:
+            raise ValueError("deposit cannot be negative")
+        self.saved += amount
+
+    def progress(self):
+        return (self.saved / self.target) * 100
+
+goal = SavingsGoal(100_000, 25_000)
+print(f"{goal.progress():.0f}%")   # 25%
+goal.deposit(25_000)
+print(f"{goal.progress():.0f}%")   # 50%
+
+## CELL: md
+
+---
+
+### ▶️ Next notebook
+
+Continue with **[02 — Classes, Objects and Encapsulation](02_Classes_Objects_and_Encapsulation.ipynb)**:
+the `__init__` constructor, instance/class/static members, and encapsulation
+with public/private members, name mangling and properties.
+
+Back to the [course README](../README.md).

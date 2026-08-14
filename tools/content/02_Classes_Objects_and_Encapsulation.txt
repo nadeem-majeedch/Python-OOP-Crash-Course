@@ -1,0 +1,2442 @@
+## CELL: md
+
+# Classes, Objects and Encapsulation
+### Object-Oriented Programming in Python · Notebook 02
+
+[← 01 · Introduction to OOP](01_Introduction_to_OOP.ipynb) · [03 · Inheritance & Polymorphism →](03_Inheritance_and_Polymorphism.ipynb) · [Course README](../README.md)
+
+> Prerequisite: Notebook 01 (classes, objects, attributes, methods, `self`).
+
+---
+
+### Learning outcomes for this notebook
+
+After this notebook you will be able to:
+
+- Write a proper `__init__` constructor and explain when it runs.
+- Use instance, class and static methods — and know *why* each exists.
+- Protect an object's data with **encapsulation** (public / protected / private).
+- Explain **name mangling** and why `__private` exists.
+- Control attribute access with getters, setters and the `@property` decorator.
+
+---
+
+## Module 2 · Classes, Objects and Encapsulation
+
+## 2.1 The `__init__` Constructor
+
+### A. Learning Objectives
+
+- Explain that `__init__` runs automatically when an object is created.
+- Use `__init__` parameters to give every object its own starting state.
+- Use default parameter values to make constructors flexible.
+
+### B. Theory
+
+`__init__` is Python's **constructor**. The name means "initialise": it sets up a
+brand-new object. Python calls it for you the moment you write `ClassName(...)`.
+
+Two important facts:
+
+1. `__init__` is *not* where the object is created — the object already exists when
+   it runs. `__init__` only fills it with data.
+2. `__init__` must **not** return a value (it implicitly returns `None`). Return
+   anything else and Python raises `TypeError`.
+
+### C. Key Terms
+
+| Term | Meaning |
+|------|---------|
+| **Constructor** | The method that initialises a new object (`__init__`). |
+| **Default value** | A fallback used when the caller omits an argument (`def __init__(self, name, age=18)`). |
+| **Self-init pattern** | `self.attribute = parameter` — copying constructor arguments onto the object. |
+
+### D. Syntax
+
+```python
+class Person:
+    def __init__(self, name: str, age: int = 18):   # defaults make age optional
+        self.name = name                             # self-init pattern
+        self.age = age
+
+p = Person("Ayesha")        # age defaults to 18
+q = Person("Bilal", 22)     # age explicitly 22
+```
+
+### E. Beginner Example
+
+## CELL: code
+
+class Student:
+    """A student with a name, an ID and a GPA."""
+
+    def __init__(self, name, student_id, gpa=0.0):
+        # Copy the arguments onto the new object
+        self.name = name
+        self.student_id = student_id
+        self.gpa = gpa
+
+    def intro(self):
+        return f"{self.name} (ID {self.student_id}) has GPA {self.gpa}"
+
+
+# gpa omitted -> default 0.0 is used
+s1 = Student("Ayesha", "DS-001")
+# all arguments provided
+s2 = Student("Bilal", "DS-002", 3.7)
+
+print(s1.intro())
+print(s2.intro())
+
+## CELL: md
+
+**Explanation.** `__init__` receives the arguments and stores them on the object.
+`s1` and `s2` each get their own `name`, `student_id` and `gpa`. Because `gpa=0.0`
+has a default, `Student("Ayesha", "DS-001")` works even though we pass only two values.
+
+### F. Intermediate Example — validation inside the constructor
+
+The constructor is the perfect place to *reject bad data before it can spread*.
+
+## CELL: code
+
+class Course:
+    """A course with a code, title and credit hours."""
+
+    def __init__(self, code, title, credits):
+        if not code or not title:
+            raise ValueError("code and title must not be empty")
+        if credits <= 0:
+            raise ValueError("credits must be positive")
+        self.code = code
+        self.title = title
+        self.credits = credits
+
+    def __repr__(self):
+        return f"Course({self.code!r}, {self.title!r}, {self.credits})"
+
+
+try:
+    Course("", "Bad Course", 3)
+except ValueError as error:
+    print("Rejected:", error)
+
+try:
+    Course("DS101", "Good Course", -3)
+except ValueError as error:
+    print("Rejected:", error)
+
+ok = Course("DS101", "Data Science Fundamentals", 3)
+print("Accepted:", ok)
+
+## CELL: md
+
+**Explanation.** If a `Course` object is constructed, you can *trust* it is valid —
+the constructor refused empty names and non-positive credits. This "fail fast"
+habit prevents confusing errors later (e.g. a credit calculation dividing by zero).
+
+### G. Expert Example — professional constructor with type hints and defaults
+
+## CELL: code
+
+from typing import Optional
+
+
+class ModelConfig:
+    """Configuration for a machine learning model.
+
+    Attributes:
+        name (str): Human-readable model name.
+        learning_rate (float): Optimizer step size.
+        epochs (int): Training epochs.
+        seed (int | None): Random seed for reproducibility (None = unseeded).
+    """
+
+    def __init__(
+        self,
+        name: str,
+        learning_rate: float = 0.01,
+        epochs: int = 100,
+        seed: Optional[int] = None,
+    ) -> None:
+        if learning_rate <= 0:
+            raise ValueError("learning_rate must be positive")
+        if epochs < 1:
+            raise ValueError("epochs must be >= 1")
+        self.name = name
+        self.learning_rate = learning_rate
+        self.epochs = epochs
+        self.seed = seed
+
+    def __repr__(self) -> str:
+        return (
+            f"ModelConfig(name={self.name!r}, lr={self.learning_rate}, "
+            f"epochs={self.epochs}, seed={self.seed!r})"
+        )
+
+
+config = ModelConfig("linear_regression", learning_rate=0.05)
+print(config)
+
+try:
+    ModelConfig("broken", learning_rate=0)
+except ValueError as error:
+    print("Rejected:", error)
+
+## CELL: md
+
+**Explanation.** Professional constructors document every parameter in the
+docstring, validate what they accept, and give sensible defaults so common use
+(`ModelConfig("linear_regression")`) stays terse. The `__repr__` makes debugging
+painless. We formalise docstrings and type hints in Notebooks 05 and 07.
+
+### H. Data Science Example — a constructor that loads a dataset
+
+## CELL: code
+
+import csv
+import io
+from pathlib import Path
+
+SAMPLE_CSV = """student,age,gpa,attendance
+Ayesha,20,3.8,95
+Bilal,21,3.2,88
+Chloe,19,2.9,70
+Danish,22,3.5,92
+Elena,20,3.9,97
+"""
+
+
+class DataTable:
+    """A small table read from a CSV string or file.
+
+    The constructor does the *loading* so every object starts ready to use.
+    """
+
+    def __init__(self, csv_text: str):
+        rows = list(csv.DictReader(io.StringIO(csv_text)))
+        if not rows:
+            raise ValueError("csv_text contains no data rows")
+        self.columns = list(rows[0].keys())
+        self.rows = rows
+
+    def count(self) -> int:
+        return len(self.rows)
+
+    def column(self, name: str) -> list[str]:
+        if name not in self.columns:
+            raise KeyError(f"no column named {name!r}")
+        return [row[name] for row in self.rows]
+
+
+table = DataTable(SAMPLE_CSV)
+print("Columns:", table.columns)
+print("Rows:", table.count())
+print("Ages:", table.column("age"))
+
+## CELL: md
+
+**Explanation.** This `DataTable` constructor *loads and validates* the data, so by
+the time you hold an object, it is guaranteed non-empty with known columns. In
+Notebook 08 the same idea grows into a full `DataLoader` class that reads real files.
+
+### I. Common Mistakes
+
+- ❌ Returning a value from `__init__` → `TypeError: __init__() should return None`.
+- ❌ Forgetting `self` in `def __init__(self, ...)`.
+- ❌ Writing `def __int__(self, ...)` (typo!) — Python then uses the default
+  no-argument constructor and you get a confusing `TypeError`.
+- ❌ Using the same name for the argument and attribute but forgetting `self.`
+  (`name = name` stores nothing on the object).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Profile` class whose constructor takes `username`, `followers` (default 0)
+and `posts` (default 0). Add a method `summary()` returning a one-line description.
+Create three profiles, two of them with defaults, and print all summaries.
+
+**Challenge exercise**
+
+Create a `TimeOfDay` class whose constructor accepts `hour` and `minute`, raises
+`ValueError` for `hour` outside 0–23 or `minute` outside 0–59, and has a method
+`as_string()` returning `"HH:MM"` zero-padded (`f"{self.hour:02d}:{self.minute:02d}"`).
+Demonstrate that invalid times are rejected and valid ones format correctly.
+
+### K. Quick Review
+
+- `__init__` runs automatically at `ClassName(...)` and sets up the new object.
+- Default parameter values make constructors flexible and call sites shorter.
+- Validate input in the constructor to fail fast.
+- Never return a value from `__init__`.
+- One class + one constructor → consistent, trustworthy objects.
+
+---
+
+## 2.2 Instance Attributes and Methods
+
+### A. Learning Objectives
+
+- Explain that instance attributes belong to *one specific object*.
+- Write instance methods that read and modify instance attributes via `self`.
+- Use instance methods for behaviour that depends on an object's own data.
+
+### B. Theory
+
+An **instance attribute** is created with `self.` (usually in `__init__`) and lives
+on exactly one object. An **instance method** is a plain function inside the class —
+it receives `self` and can therefore access *that object's* attributes.
+
+Rule of thumb: **if the method needs the object's data, it is an instance method.**
+Nearly all the methods you write will be instance methods.
+
+### E. Beginner Example
+
+## CELL: code
+
+class BankAccount:
+    """A bank account whose balance is instance state."""
+
+    def __init__(self, owner, balance=0):
+        self.owner = owner       # instance attribute
+        self.balance = balance   # instance attribute
+
+    def deposit(self, amount):   # instance method
+        self.balance += amount
+
+    def info(self):
+        return f"{self.owner} has {self.balance} units"
+
+
+acc_a = BankAccount("Ayesha", 500)
+acc_b = BankAccount("Bilal")            # balance defaults to 0
+
+acc_a.deposit(150)
+print(acc_a.info())   # only acc_a changed
+print(acc_b.info())   # acc_b untouched
+
+## CELL: md
+
+**Explanation.** `balance` is instance state: `acc_a` and `acc_b` each carry their
+own copy. When `acc_a.deposit(150)` runs, `self` is `acc_a`, so only `acc_a.balance`
+changes. Instance methods + instance attributes = per-object behaviour.
+
+### F. Intermediate Example — methods that keep data consistent
+
+## CELL: code
+
+class ShoppingCart:
+    """A cart that tracks items and their quantities."""
+
+    def __init__(self):
+        self.items = {}   # item name -> quantity
+
+    def add(self, item, quantity=1):
+        """Add `quantity` of `item`, merging with any existing quantity."""
+        if quantity <= 0:
+            raise ValueError("quantity must be positive")
+        self.items[item] = self.items.get(item, 0) + quantity
+
+    def remove(self, item, quantity=1):
+        """Remove `quantity` of `item`; drop the entry when it reaches 0."""
+        if item not in self.items:
+            raise KeyError(f"{item!r} is not in the cart")
+        self.items[item] -= quantity
+        if self.items[item] <= 0:
+            del self.items[item]
+
+    def total_items(self):
+        return sum(self.items.values())
+
+    def list_items(self):
+        return ", ".join(f"{k} x{v}" for k, v in self.items.items())
+
+
+cart = ShoppingCart()
+cart.add("apple", 3)
+cart.add("banana", 2)
+cart.add("apple", 2)        # merges: apple now 5
+print("after adding:", cart.list_items(), "| total:", cart.total_items())
+
+cart.remove("banana", 2)    # banana disappears from the cart
+print("after removing:", cart.list_items(), "| total:", cart.total_items())
+
+## CELL: md
+
+**Explanation.** All mutations go through methods, so the cart can *guarantee*
+invariants: quantities merge instead of duplicating, and entries vanish when they
+reach zero. If external code touched `cart.items` directly, those guarantees could
+be broken — that is exactly why we study encapsulation in Section 2.5.
+
+### G. Expert Example — instance state + derived data, with typing
+
+## CELL: code
+
+class TemperatureSeries:
+    """A time series of daily temperatures in Celsius.
+
+    Attributes:
+        city (str): Name of the city.
+        days (list[str]): Dates, one per reading (parallel to values).
+        values (list[float]): Temperatures in Celsius.
+    """
+
+    def __init__(self, city: str, days: list[str], values: list[float]) -> None:
+        if len(days) != len(values):
+            raise ValueError("days and values must have equal length")
+        self.city = city
+        self.days = list(days)
+        self.values = list(values)
+
+    def add_reading(self, day: str, value: float) -> None:
+        """Append one reading to the series."""
+        self.days.append(day)
+        self.values.append(value)
+
+    def mean(self) -> float:
+        """Mean temperature of the series (0.0 when empty)."""
+        return sum(self.values) / len(self.values) if self.values else 0.0
+
+    def hottest_day(self) -> tuple[str, float]:
+        """Return the (day, value) pair with the highest temperature."""
+        index = self.values.index(max(self.values))
+        return self.days[index], self.values[index]
+
+    def __repr__(self) -> str:
+        return f"TemperatureSeries(city={self.city!r}, readings={len(self.values)})"
+
+
+series = TemperatureSeries("Karachi", ["Mon", "Tue", "Wed"], [30.5, 31.2, 29.8])
+series.add_reading("Thu", 32.1)
+print(series)
+print("Mean:", round(series.mean(), 2))
+print("Hottest:", series.hottest_day())
+
+## CELL: md
+
+**Explanation.** The class guarantees `days` and `values` stay parallel (constructor
+check) and offers derived queries (`mean`, `hottest_day`) that would otherwise be
+repeated in every analysis script. That is instance-method design in a nutshell.
+
+### I. Common Mistakes
+
+- ❌ Reading `self.some_attr` before it was ever assigned → `AttributeError`.
+- ❌ Creating attributes outside `__init__`; fine in one-off scripts, but it makes
+  objects unpredictable — declare all attributes in `__init__`.
+- ❌ Reassigning a *class* attribute through an instance accidentally (Section 2.3).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `GradeTracker` with instance attributes `student_name` and `grades` (a
+list). Methods: `add_grade(score)` (reject scores outside 0–100) and `average()`.
+Create one tracker, add three grades, print the average.
+
+**Challenge exercise**
+
+Create a `Playlist` class with `title` and an internal list of song names.
+Methods: `add(song)`, `play_next()` (removes and returns the first song, raising
+`IndexError` when empty) and `remaining()`. Simulate a 3-song playlist and play
+all songs.
+
+### K. Quick Review
+
+- Instance attributes live per object; instance methods act on one object's data.
+- `self` is how methods reach the calling object's attributes.
+- Validate data inside methods to keep objects consistent.
+- Declare every attribute in `__init__` for predictable objects.
+- If a method needs object data, it is an instance method.
+
+---
+
+## 2.3 Class Attributes and Class Methods
+
+### A. Learning Objectives
+
+- Create attributes that are **shared** by the whole class.
+- Write **class methods** that operate on the class itself, not one instance.
+- Explain the difference between `self` and `cls`.
+
+### B. Theory
+
+Sometimes data belongs to the **class**, not to individual objects. Examples:
+a conversion rate, a registry of created instances, or a factory label.
+
+- **Class attribute** — defined in the class body, outside any method. One copy is
+  shared by all instances (and reachable as `ClassName.attribute`).
+- **Class method** — decorated with `@classmethod`; its first parameter is
+  conventionally named `cls` (the class). It can read/write class attributes and
+  is inherited by subclasses (important for factories, Notebook 06).
+- **Instance method vs class method:** instance methods get `self` (one object);
+  class methods get `cls` (the class itself).
+
+### C. Key Terms
+
+| Term | Meaning |
+|------|---------|
+| **Class attribute** | Shared data declared in the class body. |
+| **`@classmethod`** | Decorator making a method receive `cls` instead of `self`. |
+| **`cls`** | The conventional name for the class inside a class method. |
+| **Alternative constructor** | A class method that builds an object differently (e.g. `from_csv`). |
+
+### D. Syntax
+
+```python
+class Example:
+    shared = 0                      # class attribute
+
+    @classmethod
+    def from_string(cls, text):     # class method (alternative constructor)
+        return cls(parsed_from_text)
+
+    @classmethod
+    def bump(cls):
+        cls.shared += 1             # modify class state
+```
+
+### E. Beginner Example
+
+## CELL: code
+
+class Animal:
+    """An animal with a shared species classification."""
+
+    kingdom = "Animalia"          # class attribute: shared by all animals
+
+    def __init__(self, name):
+        self.name = name          # instance attribute: per animal
+
+    def describe(self):
+        return f"{self.name} belongs to the kingdom {Animal.kingdom}"
+
+
+cat = Animal("Whiskers")
+dog = Animal("Rex")
+
+print(cat.describe())
+print(dog.describe())
+print("Accessed via the class:", Animal.kingdom)
+
+## CELL: md
+
+**Explanation.** `kingdom` lives on the class; every `Animal` sees it. If we change
+`Animal.kingdom`, *all* animals see the new value, because they share one copy.
+
+⚠️ **Gotcha:** `cat.kingdom = "Plantae"` does *not* change the class attribute — it
+creates a *new instance attribute* on `cat` that shadows the class one. Assigning
+through an instance hides the shared value for that instance only.
+
+## CELL: code
+
+cat = Animal("Whiskers")
+print("before:", Animal.kingdom, "| cat sees:", cat.kingdom)
+
+cat.kingdom = "Plantae"        # creates a per-cat attribute; class unchanged
+print("after cat.kingdom = ... ->", Animal.kingdom, "| cat sees:", cat.kingdom)
+print("dog still sees:", dog.kingdom)
+
+## CELL: md
+
+**Explanation.** `cat.kingdom = "Plantae"` shadows the class attribute for `cat`
+only. The class attribute and every other animal are untouched. Rule: **read**
+class attributes through an instance, but **write** them through the class
+(`Animal.kingdom = ...`).
+
+### F. Intermediate Example — counting instances with a class attribute
+
+## CELL: code
+
+class Logger:
+    """A logger that counts how many messages it has produced (class-wide)."""
+
+    total_messages = 0          # class attribute: shared counter
+
+    def __init__(self, name):
+        self.name = name
+        self.local_count = 0    # instance attribute: per-logger counter
+
+    def log(self, message):
+        print(f"[{self.name}] {message}")
+        self.local_count += 1
+        Logger.total_messages += 1   # always update through the class
+
+    def report(self):
+        return f"{self.name}: {self.local_count} local messages"
+
+
+a = Logger("training")
+b = Logger("evaluation")
+
+a.log("epoch 1 done")
+a.log("epoch 2 done")
+b.log("metrics computed")
+
+print(a.report())
+print(b.report())
+print("Total messages across all loggers:", Logger.total_messages)
+
+## CELL: md
+
+**Explanation.** `local_count` is per logger; `total_messages` is global across the
+whole class. Notice we wrote `Logger.total_messages += 1`, never
+`self.total_messages += 1` — the latter would silently create a per-instance
+attribute and the shared counter would never move.
+
+### G. Expert Example — class methods as alternative constructors
+
+A classic professional use of `@classmethod` is building an object from a different
+source (CSV, JSON, config) — called an **alternative constructor**.
+
+## CELL: code
+
+import json
+from typing import Any
+
+
+class ModelConfig:
+    """Configuration for a model, constructible from kwargs, JSON or a dict."""
+
+    def __init__(self, name: str, learning_rate: float = 0.01, epochs: int = 100) -> None:
+        self.name = name
+        self.learning_rate = learning_rate
+        self.epochs = epochs
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "ModelConfig":
+        """Build a ModelConfig from a dictionary, ignoring unknown keys."""
+        allowed = {"name", "learning_rate", "epochs"}
+        filtered = {k: v for k, v in data.items() if k in allowed}
+        return cls(**filtered)
+
+    @classmethod
+    def from_json(cls, text: str) -> "ModelConfig":
+        """Build a ModelConfig from a JSON string."""
+        return cls.from_dict(json.loads(text))
+
+    def __repr__(self) -> str:
+        return f"ModelConfig(name={self.name!r}, lr={self.learning_rate}, epochs={self.epochs})"
+
+
+# The regular constructor
+c1 = ModelConfig("logreg", 0.02)
+# Alternative constructors — same class, different input formats
+c2 = ModelConfig.from_dict({"name": "svm", "learning_rate": 0.1, "kernel": "rbf"})
+c3 = ModelConfig.from_json('{"name": "tree", "epochs": 50}')
+
+print(c1)
+print(c2)   # unknown key "kernel" silently ignored
+print(c3)
+
+## CELL: md
+
+**Explanation.** `from_dict` and `from_json` are class methods: they receive `cls`
+(the class) and call `cls(...)` to build an instance. Because they use `cls` rather
+than the hard-coded name `ModelConfig`, subclasses inherit working constructors too
+— a detail that matters in Notebook 06 (Factory pattern).
+
+### H. Data Science Example — registry of models
+
+## CELL: code
+
+class ModelRegistry:
+    """A class-level registry of available models."""
+
+    _models: dict[str, type] = {}   # class attribute: name -> class
+
+    @classmethod
+    def register(cls, name: str, model_class: type) -> None:
+        """Register a model class under `name`."""
+        cls._models[name] = model_class
+
+    @classmethod
+    def available(cls) -> list[str]:
+        """List registered model names, sorted."""
+        return sorted(cls._models)
+
+    @classmethod
+    def create(cls, name: str):
+        """Instantiate a registered model by name."""
+        if name not in cls._models:
+            raise KeyError(f"unknown model {name!r}; registered: {cls.available()}")
+        return cls._models[name]()
+
+
+class LinearRegression:
+    def __init__(self):
+        self.name = "linear regression"
+
+    def fit(self, X, y):
+        return "fitted!"
+
+
+class DecisionTree:
+    def __init__(self):
+        self.name = "decision tree"
+
+    def fit(self, X, y):
+        return "fitted!"
+
+
+ModelRegistry.register("linear", LinearRegression)
+ModelRegistry.register("tree", DecisionTree)
+
+print("Available:", ModelRegistry.available())
+model = ModelRegistry.create("tree")
+print("Created:", model.name, "->", model.fit([1, 2, 3], [2, 4, 6]))
+
+## CELL: md
+
+**Explanation.** The registry is class-level state — every part of the program sees
+the same registry, and `create()` acts as a mini factory. This pattern reappears in
+Notebook 06 (Factory pattern) and Notebook 08 (model zoo).
+
+### I. Common Mistakes
+
+- ❌ Updating a class attribute via `self.x += 1` — creates an instance copy.
+- ❌ Forgetting the `@classmethod` decorator (then `cls` is treated as `self`).
+- ❌ Naming the first parameter of a class method `self`.
+- ❌ Using class attributes for per-object data.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Bank` class with a class attribute `total_money = 0`. Its constructor
+takes `owner` and `balance` and adds `balance` to `total_money`. Add
+`deposit(amount)` that also updates the class total. Create two accounts,
+deposit into one, and print `Bank.total_money`.
+
+**Challenge exercise**
+
+Create a `Temperature` class with a class method `from_fahrenheit(cls, f)` that
+converts to Celsius before constructing. Also add a class attribute `unit = "C"`.
+Show `Temperature.from_fahrenheit(98.6)` gives ≈36.7 °C.
+
+### K. Quick Review
+
+- Class attributes are shared; instance attributes are per object.
+- Write class attributes through the class, read them anywhere.
+- `@classmethod` methods receive `cls` and are ideal alternative constructors.
+- Alternative constructors (`from_csv`, `from_json`) make classes flexible.
+- Class-level registries are a powerful pattern for model/plugin systems.
+
+---
+
+## 2.4 Static Methods
+
+### A. Learning Objectives
+
+- Write methods that belong to a class but need **neither** `self` **nor** `cls`.
+- Decide when a static method is the right tool (and when it is not).
+
+### B. Theory
+
+A **static method** (`@staticmethod`) is a function stored *inside* a class for
+organisation, but it receives **no automatic first argument** — no `self`, no `cls`.
+It cannot touch instance or class state directly.
+
+Use a static method when:
+
+- The logic is *related* to the class (so it belongs there for discovery),
+- but it does not need any object's data.
+
+Classic examples: unit conversions, validation helpers, formatting utilities.
+
+| Method type | First arg | Has class state? | Has instance state? |
+|-------------|-----------|------------------|---------------------|
+| Instance method | `self` | read via class name | ✅ yes |
+| Class method | `cls` | ✅ yes | no |
+| Static method | — none — | no | no |
+
+### D. Syntax
+
+```python
+class Helper:
+    @staticmethod
+    def clean(value):          # no self, no cls
+        return value.strip().lower()
+```
+
+### E. Beginner Example
+
+## CELL: code
+
+class Weather:
+    """Weather helpers. The conversion logic belongs with the concept."""
+
+    @staticmethod
+    def celsius_to_fahrenheit(celsius):
+        """Convert a Celsius value to Fahrenheit."""
+        return celsius * 9 / 5 + 32
+
+    @staticmethod
+    def is_hot(celsius):
+        """A simple threshold rule: >= 35 C counts as hot."""
+        return celsius >= 35
+
+
+# Static methods are called on the class (or on an instance; both work)
+print("35 C in Fahrenheit:", Weather.celsius_to_fahrenheit(35))
+print("Is 40 C hot?", Weather.is_hot(40))
+print("Is 20 C hot?", Weather.is_hot(20))
+
+# You can even call a static method without any object at all
+print("Directly on the class:", Weather.celsius_to_fahrenheit(0))
+
+## CELL: md
+
+**Explanation.** `celsius_to_fahrenheit` and `is_hot` need no object data — they
+are pure functions of their arguments. Grouping them inside `Weather` keeps the
+"weather-related utilities" discoverable in one place. No `self`, no `cls`, no
+decorator arguments needed.
+
+### F. Intermediate Example — static validation helper
+
+## CELL: code
+
+class GPAValidator:
+    """Validates student data. Validation logic is shared by many callers."""
+
+    @staticmethod
+    def valid_gpa(gpa):
+        """GPA must be a number between 0.0 and 4.0."""
+        return isinstance(gpa, (int, float)) and 0.0 <= gpa <= 4.0
+
+    @staticmethod
+    def normalize(name):
+        """Normalize a student name for comparison: strip and title-case."""
+        return name.strip().title()
+
+
+class Student:
+    def __init__(self, name, gpa):
+        if not GPAValidator.valid_gpa(gpa):
+            raise ValueError(f"invalid GPA: {gpa!r}")
+        self.name = GPAValidator.normalize(name)
+        self.gpa = gpa
+
+    def __repr__(self):
+        return f"Student(name={self.name!r}, gpa={self.gpa})"
+
+
+s = Student("  ayesha khan ", 3.75)
+print(s)
+
+try:
+    Student("Bad", 9.5)
+except ValueError as error:
+    print("Rejected:", error)
+
+## CELL: md
+
+**Explanation.** `GPAValidator` never needs an instance — it is a toolbox of
+related pure functions. `Student` reuses them in its constructor. Grouping such
+helpers in a class makes them easy to find and unit-test (Notebook 07).
+
+### G. Expert Example — static methods in a Data Science toolkit
+
+## CELL: code
+
+class TextUtils:
+    """Lightweight text helpers for NLP preprocessing (no external deps)."""
+
+    STOPWORDS = {"the", "a", "an", "is", "are", "of", "and", "to", "in"}
+
+    @staticmethod
+    def tokenize(text: str) -> list[str]:
+        """Split text into lowercase word tokens (keeping only letters)."""
+        return [w for w in text.lower().split() if w.isalpha()]
+
+    @staticmethod
+    def remove_stopwords(tokens: list[str]) -> list[str]:
+        """Drop stopwords from a token list."""
+        return [t for t in tokens if t not in TextUtils.STOPWORDS]
+
+    @staticmethod
+    def word_frequencies(tokens: list[str]) -> dict[str, int]:
+        """Return a dictionary of word -> count."""
+        freqs: dict[str, int] = {}
+        for token in tokens:
+            freqs[token] = freqs.get(token, 0) + 1
+        return freqs
+
+
+text = "The Data Science course and the data are interesting and useful"
+tokens = TextUtils.tokenize(text)
+cleaned = TextUtils.remove_stopwords(tokens)
+print("Tokens:      ", tokens)
+print("Without stop:", cleaned)
+print("Frequencies: ", TextUtils.word_frequencies(cleaned))
+
+## CELL: md
+
+**Explanation.** Each helper is a pure function — same input, same output, no hidden
+state. That makes them trivially testable and safe to call from anywhere, while
+`TextUtils` still groups them logically and can carry related constants
+(`STOPWORDS`). This is the idiomatic use of `@staticmethod`.
+
+### I. Common Mistakes
+
+- ❌ Using `@staticmethod` when the method actually needs `self` (use an instance method).
+- ❌ Using `@staticmethod` to fake "access" to class state (it has none — use `@classmethod`).
+- ❌ Writing `@staticmethod` but still declaring `self` as the first parameter (it
+  would be treated as a regular argument).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `MathUtils` class with static methods `is_even(n)` and `is_prime(n)`.
+Test them on a few numbers (0, 1, 2, 7, 9, 13).
+
+**Challenge exercise**
+
+Create a `DataQuality` class with static methods:
+`missing_count(column)` (count of `None`/empty values), `unique_count(column)`,
+and `summary(column)` returning a dict with `{"missing": int, "unique": int,
+"min": ..., "max": ...}` for numeric columns. Test on a small list of numbers
+with a few `None` values.
+
+### K. Quick Review
+
+- Static methods receive no `self`/`cls`; they are grouped pure functions.
+- Use them for conversions, validators and format helpers tied to a concept.
+- If you need class state → `@classmethod`; if you need object state → instance method.
+- Static methods are easy to test: no object needed.
+- Keep them small and side-effect free.
+
+---
+
+## 2.5 Encapsulation
+
+### A. Learning Objectives
+
+- Explain encapsulation as *hiding internal details behind a public interface*.
+- Give concrete benefits: safety, consistency, and the freedom to change internals.
+
+### B. Theory
+
+**Encapsulation** = bundling data with the methods that operate on it **and**
+controlling access to that data. The object is like a capsule: the outside world
+sees a small, well-defined interface (methods), while the messy internals stay
+hidden.
+
+Why it matters:
+
+1. **Safety** — external code cannot accidentally leave an object in a bad state.
+2. **Consistency** — all changes flow through methods that enforce rules.
+3. **Maintainability** — you can rewrite internals without breaking callers.
+
+Python does encapsulation by **convention** (naming) rather than by enforcement
+(there is no `private` keyword). The convention is simple:
+
+| Naming | Meaning | Accessibility |
+|--------|---------|---------------|
+| `self.name` | **Public** — normal API | Anyone may read/write |
+| `self._name` | **Protected** — internal, "handle with care" | By convention, only the class and subclasses |
+| `self.__name` | **Private** — strongly hidden | Name-mangled; effectively class-local |
+
+### D. Syntax
+
+```python
+class Account:
+    def __init__(self):
+        self.balance = 0        # public
+        self._internal_note = ""# protected (convention)
+        self.__secret = ""      # private (name-mangled)
+```
+
+### E. Beginner Example
+
+## CELL: code
+
+class Thermostat:
+    """A thermostat that refuses to let its temperature go crazy."""
+
+    def __init__(self):
+        self._temperature = 20.0      # protected: internal state
+        # no public temperature attribute -- changes go through methods
+
+    def set_temperature(self, value):
+        """Public way to change the temperature, with sanity checks."""
+        if not 0 <= value <= 45:
+            raise ValueError("temperature must be between 0 and 45 C")
+        self._temperature = value
+
+    def get_temperature(self):
+        """Public way to read the temperature."""
+        return self._temperature
+
+    def display(self):
+        return f"Current temperature: {self._temperature} C"
+
+
+t = Thermostat()
+t.set_temperature(24.5)
+print(t.display())
+print("Read via getter:", t.get_temperature())
+
+try:
+    t.set_temperature(120)     # rejected by the public method
+except ValueError as error:
+    print("Rejected:", error)
+
+## CELL: md
+
+**Explanation.** The `_temperature` attribute is *protected*: nothing stops a
+programmer from touching `t._temperature` directly, but the public API
+(`set_temperature` / `get_temperature`) is the intended path, and it enforces the
+valid range. Encapsulation is a *discipline* — Python just supports it with naming
+conventions and (soon) properties.
+
+### F. Intermediate Example — why hiding internals protects consistency
+
+## CELL: code
+
+class BankAccount:
+    """A bank account that must never have a negative balance."""
+
+    def __init__(self, owner, balance=0):
+        if balance < 0:
+            raise ValueError("balance cannot be negative")
+        self.owner = owner
+        self._balance = balance
+
+    def deposit(self, amount):
+        if amount <= 0:
+            raise ValueError("deposit must be positive")
+        self._balance += amount
+
+    def withdraw(self, amount):
+        if amount <= 0:
+            raise ValueError("withdrawal must be positive")
+        if amount > self._balance:
+            raise ValueError("insufficient funds")
+        self._balance -= amount
+
+    def balance(self):
+        """Read-only view of the balance."""
+        return self._balance
+
+    def __repr__(self):
+        return f"BankAccount(owner={self.owner!r}, balance={self._balance})"
+
+
+acc = BankAccount("Ayesha", 100)
+acc.deposit(50)
+acc.withdraw(30)
+print(acc, "| balance:", acc.balance())
+
+# Directly poking the internals is *possible* but breaks the invariant:
+acc._balance = -999   # bypassing the methods
+print("After sneaky edit:", acc.balance(), "-> the invariant is broken!")
+print("Lesson: respect the API; encapsulation relies on discipline.")
+
+## CELL: md
+
+**Explanation.** The class guarantees `_balance >= 0` *only as long as everyone uses
+the public methods*. Python cannot forbid `acc._balance = -999`, but the convention
+says "this is internal — do not touch". In team settings this convention is enforced
+by code review and tests.
+
+### G. Expert Example — encapsulation + properties (preview)
+
+The *professional* way to control attribute access in Python is `@property`
+(full section 2.9). Here is a preview to show where encapsulation leads:
+
+## CELL: code
+
+class Percentage:
+    """A value that is always clamped to 0..100."""
+
+    def __init__(self, value: float) -> None:
+        self.value = value   # goes through the property setter below
+
+    @property
+    def value(self) -> float:
+        """Current percentage."""
+        return self._value
+
+    @value.setter
+    def value(self, new_value: float) -> None:
+        """Set the percentage, clamping to 0..100."""
+        self._value = max(0.0, min(100.0, float(new_value)))
+
+    def __repr__(self) -> str:
+        return f"Percentage({self.value})"
+
+
+p = Percentage(150)          # setter clamps
+print(p, "-> clamped to 100")
+p.value = -5
+print(p, "-> clamped to 0")
+
+## CELL: md
+
+**Explanation.** From the *outside*, `p.value` looks like a plain attribute. From
+the *inside*, a setter enforces the invariant on every write. That is the best of
+both worlds: clean syntax + enforced rules. Section 2.9 explains properties in full.
+
+### I. Common Mistakes
+
+- ❌ Thinking Python enforces private/protected like Java/C++ — it is a convention.
+- ❌ Exposing internal lists/dicts directly (`return self._data`) when callers could
+  mutate them — return a copy instead (see practice challenge).
+- ❌ Making *everything* private; good API design exposes what users genuinely need.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `SafeCounter` class with a protected `_count`. Public methods `increment()`
+and `get_count()`. Prove that a negative `_count` cannot be created through the API.
+
+**Challenge exercise**
+
+Create a `DatasetView` class wrapping a list of rows. Store the rows as `self._rows`
+and expose a method `rows()` that returns a **copy** (`list(self._rows)`) so callers
+cannot mutate the internal data. Also add `add_row(row)` as the only mutating method.
+Demonstrate that mutating the returned copy leaves the internal rows untouched.
+
+### K. Quick Review
+
+- Encapsulation hides internals behind a public interface.
+- `_name` = protected (convention), `__name` = private (name-mangled).
+- Encapsulation keeps objects consistent and makes internals swappable.
+- Python relies on convention + discipline, not compiler enforcement.
+- Properties (Section 2.9) give encapsulation with attribute-style syntax.
+
+---
+
+## 2.6 Public, Protected and Private Members
+
+### A. Learning Objectives
+
+- Name the three visibility levels and their Python naming conventions.
+- Explain what each level *means* for callers and subclasses.
+
+### B. Theory
+
+Python uses a single underscore and a double underscore to communicate intent:
+
+| Level | Naming | Meaning |
+|-------|--------|---------|
+| **Public** | `name` | Part of the API. Safe to use, safe to rely on. |
+| **Protected** | `_name` | Internal to the class and its subclasses. "Use at your own risk." |
+| **Private** | `__name` | Intended only for the defining class. Name-mangled to `_ClassName__name`. |
+
+The underscore conventions are **not enforced** — they are a contract between the
+author and future readers. Tools like linters flag direct use of `_name`/`__name`
+from outside the class.
+
+> 📖 **PEP 8 note:** the double-underscore form exists mainly to avoid name clashes
+> in inheritance hierarchies, not as a security feature. Anyone can still reach
+> `obj._ClassName__name` if they really try.
+
+### E. Beginner Example
+
+## CELL: code
+
+class CoffeeMachine:
+    """A coffee machine with public, protected and private members."""
+
+    brand = "BrewMaster"          # public class attribute
+
+    def __init__(self, water_ml):
+        self.water_ml = water_ml          # public
+        self._heating = False             # protected: internal state
+        self.__service_code = 1234        # private: machine secret
+
+    def brew(self):
+        """Public method: the API users call."""
+        self._heat_water()                # internal step (protected method)
+        self.__dispense()                 # internal step (private method)
+        return "A cup of coffee ☕"
+
+    def _heat_water(self):
+        """Protected method: internal implementation detail."""
+        self._heating = True
+
+    def __dispense(self):
+        """Private method: only the class may call this."""
+        print(f"Dispensing with service code {self.__service_code}")
+
+    def __repr__(self):
+        return f"CoffeeMachine(water={self.water_ml}ml, heating={self._heating})"
+
+
+machine = CoffeeMachine(500)
+print(machine.brew())
+print(machine)                 # public + protected members visible
+print("Public class attribute:", CoffeeMachine.brand)
+
+## CELL: md
+
+**Explanation.** `water_ml` and `brew()` are public — that is the API. `_heating`
+is protected: you *can* read it, but it is an internal detail. `__service_code` and
+`__dispense` are private: calling `machine.__dispense()` from outside raises
+`AttributeError` because the name was mangled.
+
+## CELL: code
+
+# Prove that private members are name-mangled
+print("Has __service_code?", hasattr(machine, "__service_code"))   # False
+print("Has _CoffeeMachine__service_code?", hasattr(machine, "_CoffeeMachine__service_code"))
+
+# Try the mangled name (not recommended! just for understanding)
+print("Mangled access:", machine._CoffeeMachine__service_code)
+
+## CELL: md
+
+**Explanation.** `__service_code` became `_CoffeeMachine__service_code` internally,
+so the plain name does not exist on the object. This discourages accidental access —
+though, as shown, it is not real security.
+
+### F. Intermediate Example — protected members for subclass sharing
+
+## CELL: code
+
+class Report:
+    """Base report that leaves the details to subclasses (preview of 03)."""
+
+    def __init__(self, title):
+        self.title = title
+
+    def _build_body(self):
+        """Protected hook: subclasses override this."""
+        return ""
+
+    def render(self):
+        """Public template method."""
+        return f"== {self.title} ==\n{self._build_body()}"
+
+
+class GradesReport(Report):
+    def __init__(self, title, grades):
+        super().__init__(title)
+        self.grades = grades
+
+    def _build_body(self):          # override the protected hook
+        lines = [f"{name}: {grade}" for name, grade in self.grades.items()]
+        return "\n".join(lines)
+
+
+report = GradesReport("Student Grades", {"Ayesha": "A", "Bilal": "B+"})
+print(report.render())
+
+## CELL: md
+
+**Explanation.** `_build_body` is *protected* — it exists for subclasses to override.
+The public `render()` stays stable while each subclass customises the internal
+detail. This "template method" style is everywhere in real frameworks.
+
+### G. Expert Example — a class with a private cache
+
+## CELL: code
+
+class DataStore:
+    """A store that caches expensive lookups in a private attribute."""
+
+    def __init__(self) -> None:
+        self.__cache: dict[str, int] = {}
+
+    def _compute(self, key: str) -> int:
+        """Simulate an expensive computation."""
+        return sum(ord(ch) for ch in key)
+
+    def lookup(self, key: str) -> int:
+        """Return the value for `key`, computing and caching on first use."""
+        if key not in self.__cache:
+            self.__cache[key] = self._compute(key)
+        return self.__cache[key]
+
+    def cache_size(self) -> int:
+        """Number of cached entries (a read-only view)."""
+        return len(self.__cache)
+
+
+store = DataStore()
+print("first lookup:", store.lookup("alpha"))
+print("second lookup (from cache):", store.lookup("alpha"))
+print("another key:", store.lookup("beta"))
+print("cache size:", store.cache_size())
+
+## CELL: md
+
+**Explanation.** The cache is private: callers cannot corrupt it, and the class is
+free to swap the caching strategy later without breaking anyone. `_compute` is
+protected: internal but available to future subclasses that want to override it.
+
+### I. Common Mistakes
+
+- ❌ Assuming `__name` is a security boundary — it is an obfuscation convention.
+- ❌ Overusing private members; most attributes should be public or protected.
+- ❌ Using `_name` for truly private data in a large hierarchy (subclass clashes).
+- ❌ Exposing raw internal collections (see 2.5 challenge).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Wallet` class with a public `owner`, a protected `_transactions` list and
+a private `__pin`. Public method `pay(amount)` appends to `_transactions`; method
+`statement()` returns a copy of `_transactions`. Print what attributes exist using
+`wallet.__dict__` to see the mangled name.
+
+**Challenge exercise**
+
+Create a `Rectangle` base class with protected `_width` and `_height` and a public
+`area()` method. Then a `Square(Rectangle)` subclass that overrides the protected
+attributes via `super().__init__`. Print areas for both. Explain in a comment why
+`_width` was visible to the subclass but a `__width` would not be.
+
+### K. Quick Review
+
+- Public `name` — the API; protected `_name` — internal + subclasses; private `__name` — class-only.
+- Privacy in Python is convention; linters and review enforce it.
+- Private names are mangled to `_ClassName__name`.
+- Protected members are the natural place for subclass "hooks".
+- Keep internals hidden so you can change them without breaking callers.
+
+---
+
+## 2.7 Name Mangling
+
+### A. Learning Objectives
+
+- Explain exactly how `__name` becomes `_ClassName__name`.
+- Use name mangling to avoid accidental clashes in class hierarchies.
+- Know the limits of name mangling (not security).
+
+### B. Theory
+
+When a class body contains an attribute or method starting with **two underscores**
+(and not ending with two underscores — those are dunder methods!), Python rewrites
+the name at *definition time* to:
+
+```text
+_ClassName__name
+```
+
+This is called **name mangling**. It happens only inside `class` blocks — outside,
+`obj.__name` is untouched. Consequences:
+
+1. Outside code that tries `obj.__name` gets `AttributeError` → accidental access is
+   prevented.
+2. A subclass cannot accidentally override a parent's `__method`, because the
+   mangled names differ (`_Parent__method` vs `_Child__method`).
+
+### E. Beginner Example
+
+## CELL: code
+
+class Person:
+    def __init__(self, name):
+        self.__secret = name   # private: mangled to _Person__secret
+
+p = Person("Ayesha")
+print("Object attributes:", list(p.__dict__.keys()))
+
+# Direct access fails:
+try:
+    print(p.__secret)
+except AttributeError as error:
+    print("AttributeError:", error)
+
+# The mangled name works (understanding only -- don't do this in real code):
+print("Mangled access:", p._Person__secret)
+
+## CELL: md
+
+**Explanation.** `self.__secret` was rewritten to `self._Person__secret` the moment
+the class body was compiled. That is why `p.__dict__` shows the mangled key and why
+`p.__secret` raises `AttributeError`.
+
+### F. Intermediate Example — why mangling matters in hierarchies
+
+## CELL: code
+
+class Base:
+    def __init__(self):
+        self.__value = 1          # becomes _Base__value
+
+    def get(self):
+        return self.__value       # reads _Base__value
+
+
+class Child(Base):
+    def __init__(self):
+        super().__init__()
+        self.__value = 2          # becomes _Child__value -- no clash!
+
+    def get_child(self):
+        return self.__value       # reads _Child__value
+
+
+c = Child()
+print("Base sees:", c.get())        # 1 (Base's own private value)
+print("Child sees:", c.get_child()) # 2 (Child's own private value)
+
+## CELL: md
+
+**Explanation.** Without mangling, `Child.__init__` would have silently *overwritten*
+the parent's `__value`, corrupting `Base.get()`. Mangling gives each class its own
+slot: `_Base__value` and `_Child__value` coexist. This is the real purpose of the
+feature — avoiding accidental overrides in inheritance.
+
+### G. Expert Example — controlled mangling in a real class
+
+## CELL: code
+
+class SecureStore:
+    """A store whose *internal* cache cannot clash with subclass code."""
+
+    def __init__(self) -> None:
+        self.__cache: dict[str, object] = {}
+
+    def put(self, key: str, value: object) -> None:
+        """Store a value under `key`."""
+        self.__cache[key] = value
+
+    def get(self, key: str, default: object = None) -> object:
+        """Fetch a value, returning `default` when absent."""
+        return self.__cache.get(key, default)
+
+    def _all_keys(self) -> list[str]:
+        """Protected helper: internal, but subclass-friendly."""
+        return list(self.__cache.keys())
+
+
+class TrackedStore(SecureStore):
+    """A subclass that adds bookkeeping without touching the parent's cache."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.__reads = 0          # _TrackedStore__reads -- no clash with cache
+
+    def get(self, key: str, default: object = None) -> object:
+        self.__reads += 1
+        return super().get(key, default)
+
+    def read_count(self) -> int:
+        return self.__reads
+
+
+store = TrackedStore()
+store.put("model", "linear")
+print(store.get("model"))
+print(store.get("missing", "fallback"))
+print("Reads so far:", store.read_count())
+
+## CELL: md
+
+**Explanation.** The parent's `__cache` and the child's `__reads` are both private —
+mangling keeps them separate even though both classes use the double-underscore
+convention. Meanwhile the protected `_all_keys` method remains available to the
+subclass, showing how the two conventions work together.
+
+### I. Common Mistakes
+
+- ❌ Expecting `__` to hide data from malicious users (it does not).
+- ❌ Writing `obj.__name` and being surprised it fails *outside* the class.
+- ❌ Naming a method `__init__`-style (dunder) when you mean private —
+  leading AND trailing double underscores are for Python's magic methods.
+- ❌ Forgetting that mangling applies at compile time inside class bodies only.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `SecretBox` with `__password`. Set it, print `box.__dict__` to see the
+mangled name, and retrieve the value via `_SecretBox__password`.
+
+**Challenge exercise**
+
+Create `Parent` with `__data = "parent"` and a method `get_data()`; create
+`Child(Parent)` with its own `__data = "child"` and method `get_child_data()`.
+Print both methods' results and explain why they differ.
+
+### K. Quick Review
+
+- `__name` inside a class becomes `_ClassName__name` (name mangling).
+- Mangling prevents accidental attribute clashes in inheritance.
+- It applies inside class bodies only; it is not a security feature.
+- Dunder names (`__x__`) are reserved for Python magic methods — do not invent your own.
+- Use `__` for truly internal state; use `_` for subclass-friendly internals.
+
+---
+
+## 2.8 Getters and Setters
+
+### A. Learning Objectives
+
+- Write explicit getter/setter methods when simple attribute access is not enough.
+- Explain why getters/setters exist: validation, computed values, control.
+- Recognize when explicit getters are overkill (the `@property` era).
+
+### B. Theory
+
+A **getter** is a method that *returns* an attribute's value; a **setter** is a
+method that *updates* it. In languages without properties (Java, C++), every
+attribute uses getters/setters. In Python, `@property` (Section 2.9) makes them
+mostly unnecessary — but you still see explicit getters/setters in:
+
+- Code ported from Java-style thinking;
+- Cases where the name is not an attribute (computed values);
+- Interfaces where reading and writing must have very different semantics.
+
+### D. Syntax
+
+```python
+class Demo:
+    def __init__(self):
+        self._x = 0
+
+    def get_x(self):          # getter
+        return self._x
+
+    def set_x(self, value):   # setter
+        if value < 0:
+            raise ValueError("x must be >= 0")
+        self._x = value
+```
+
+### E. Beginner Example
+
+## CELL: code
+
+class Student:
+    """A student whose GPA is read and written through methods."""
+
+    def __init__(self, name, gpa=0.0):
+        self.name = name
+        self._gpa = 0.0
+        self.set_gpa(gpa)     # reuse the setter's validation
+
+    def get_gpa(self):
+        """Return the current GPA."""
+        return self._gpa
+
+    def set_gpa(self, value):
+        """Set the GPA, rejecting values outside 0.0-4.0."""
+        if not 0.0 <= value <= 4.0:
+            raise ValueError("GPA must be between 0.0 and 4.0")
+        self._gpa = value
+
+    def __repr__(self):
+        return f"Student(name={self.name!r}, gpa={self._gpa})"
+
+
+s = Student("Ayesha", 3.8)
+print(s, "-> get_gpa():", s.get_gpa())
+
+s.set_gpa(4.0)
+print("After set_gpa(4.0):", s.get_gpa())
+
+try:
+    s.set_gpa(4.5)
+except ValueError as error:
+    print("Rejected:", error)
+
+## CELL: md
+
+**Explanation.** The getter/setter pair makes GPA changes go through validation.
+Note the constructor calls `self.set_gpa(...)` instead of duplicating the check —
+one source of truth for the rule.
+
+### F. Intermediate Example — getters/setters around derived data
+
+## CELL: code
+
+class Rectangle:
+    """A rectangle whose width/height are settable and area is derived."""
+
+    def __init__(self, width, height):
+        self._width = 0
+        self._height = 0
+        self.set_width(width)
+        self.set_height(height)
+
+    def get_width(self):
+        return self._width
+
+    def set_width(self, value):
+        if value <= 0:
+            raise ValueError("width must be positive")
+        self._width = value
+
+    def get_height(self):
+        return self._height
+
+    def set_height(self, value):
+        if value <= 0:
+            raise ValueError("height must be positive")
+        self._height = value
+
+    def get_area(self):
+        """Getter for a *computed* value -- no backing attribute needed."""
+        return self._width * self._height
+
+    def __repr__(self):
+        return f"Rectangle({self._width} x {self._height}, area={self.get_area()})"
+
+
+r = Rectangle(3, 4)
+print(r)
+r.set_width(5)
+print(r)   # area recomputed from the new width
+
+## CELL: md
+
+**Explanation.** `get_area()` is a getter without a stored attribute — it *derives*
+the value from current state each time. Getters are also the natural place for
+computed or formatted values, not just raw attributes.
+
+### G. Expert Example — when explicit getters/setters earn their keep
+
+## CELL: code
+
+class SensorReading:
+    """A sensor reading that remembers its unit and can convert."""
+
+    def __init__(self, value: float, unit: str = "C") -> None:
+        self._value = 0.0
+        self._unit = unit
+        self.set_value(value)          # validate through the setter
+
+    def set_value(self, value: float) -> None:
+        """Set the raw reading; rejects physically impossible values."""
+        if not -50.0 <= value <= 150.0:
+            raise ValueError(f"reading {value} out of sensor range")
+        self._value = value
+
+    def get_value(self) -> float:
+        """Return the reading in its stored unit."""
+        return self._value
+
+    def get_value_in(self, target_unit: str) -> float:
+        """Convert the reading to C or F (raises ValueError otherwise)."""
+        if self._unit == target_unit:
+            return self._value
+        if self._unit == "C" and target_unit == "F":
+            return self._value * 9 / 5 + 32
+        if self._unit == "F" and target_unit == "C":
+            return (self._value - 32) * 5 / 9
+        raise ValueError(f"cannot convert from {self._unit} to {target_unit}")
+
+    def __repr__(self) -> str:
+        return f"SensorReading({self._value}{self._unit})"
+
+
+s = SensorReading(24.5)
+print(s)
+print("In Fahrenheit:", s.get_value_in("F"))
+print("In Celsius again:", s.get_value_in("C"))
+
+## CELL: md
+
+**Explanation.** The setter guards the sensor's physical range; the getters offer
+both raw access and unit conversion. Validation in setters means *every* code path
+that changes the value gets checked — that is the value of the pattern.
+
+### I. Common Mistakes
+
+- ❌ Writing getters/setters that just return/assign an attribute in Python —
+  prefer `@property` (Section 2.9) for that.
+- ❌ Bypassing the setter in `__init__` and duplicating validation.
+- ❌ Giving a getter side effects (log, modify state) — getters should be pure.
+- ❌ Returning internal mutable objects from getters (return copies).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `FahrenheitThermometer` with `set_celsius(value)` and `get_fahrenheit()`
+where the internal value is stored in Celsius. Ensure `set_celsius` rejects values
+below -273.15.
+
+**Challenge exercise**
+
+Create a `BankAccount` with getters/setters for balance where the setter rejects
+negative values, plus a `withdraw` method. Then add a `get_transactions()` getter
+returning a **copy** of the internal transaction log.
+
+### K. Quick Review
+
+- Getters read, setters write — usually with validation.
+- Setters centralise rules so every code path is checked.
+- Getter-style methods are ideal for computed values.
+- In Python, plain attribute access is usually enough — properties come next.
+- Never mutate or return raw internal state from getters.
+
+---
+
+## 2.9 Properties with `@property`
+
+### A. Learning Objectives
+
+- Turn a method into an attribute-like access with `@property`.
+- Write property setters and deleters.
+- Choose properties over explicit getters/setters for clean, Pythonic APIs.
+
+### B. Theory
+
+`@property` lets you write *methods* that are accessed like plain *attributes*:
+
+```python
+obj.temperature      # calls the getter
+obj.temperature = 25 # calls the setter
+```
+
+Benefits over explicit getters/setters:
+
+- **Cleaner call sites:** `account.balance` not `account.get_balance()`.
+- **Backward compatibility:** start with a plain attribute; upgrade to a property
+  later without changing callers.
+- **Single place for rules:** the setter enforces validation on every write.
+
+Pattern:
+
+```python
+@property
+def balance(self):            # getter
+    return self._balance
+
+@balance.setter
+def balance(self, value):     # setter
+    ...validate...
+    self._balance = value
+
+@balance.deleter
+def balance(self):            # optional: what `del obj.balance` does
+    del self._balance
+```
+
+### E. Beginner Example
+
+## CELL: code
+
+class Student:
+    """A student whose GPA is validated on every write."""
+
+    def __init__(self, name, gpa=0.0):
+        self.name = name
+        self.gpa = gpa       # this calls the setter below
+
+    @property
+    def gpa(self):
+        """Current GPA (0.0 to 4.0)."""
+        return self._gpa
+
+    @gpa.setter
+    def gpa(self, value):
+        if not 0.0 <= value <= 4.0:
+            raise ValueError("GPA must be between 0.0 and 4.0")
+        self._gpa = value
+
+    def __repr__(self):
+        return f"Student(name={self.name!r}, gpa={self.gpa})"
+
+
+s = Student("Ayesha", 3.8)
+print(s.gpa)          # looks like an attribute
+s.gpa = 4.0           # looks like an attribute assignment
+print(s.gpa)
+
+try:
+    s.gpa = 5.0       # ...but the setter rejects it
+except ValueError as error:
+    print("Rejected:", error)
+
+## CELL: md
+
+**Explanation.** From outside, `s.gpa` is indistinguishable from a normal attribute.
+The setter runs on assignment and enforces the range. Notice `self.gpa = gpa` inside
+`__init__` — it calls the setter, so the constructor gets validation for free.
+
+### F. Intermediate Example — computed read-only properties
+
+## CELL: code
+
+class Rectangle:
+    """A rectangle with a read-only computed area property."""
+
+    def __init__(self, width, height):
+        self.width = width
+        self.height = height
+
+    @property
+    def width(self):
+        return self._width
+
+    @width.setter
+    def width(self, value):
+        if value <= 0:
+            raise ValueError("width must be positive")
+        self._width = value
+
+    @property
+    def height(self):
+        return self._height
+
+    @height.setter
+    def height(self, value):
+        if value <= 0:
+            raise ValueError("height must be positive")
+        self._height = value
+
+    @property
+    def area(self):
+        """Read-only: there is no backing attribute, only a computation."""
+        return self._width * self._height
+
+    @property
+    def is_square(self):
+        return self._width == self._height
+
+    def __repr__(self):
+        return f"Rectangle({self.width} x {self.height})"
+
+
+r = Rectangle(3, 4)
+print(r, "| area:", r.area, "| square?", r.is_square)
+
+r.width = 6
+print(r, "| area:", r.area, "| square?", r.is_square)
+
+try:
+    r.area = 100          # read-only: no setter defined
+except AttributeError as error:
+    print("Cannot set area:", error)
+
+## CELL: md
+
+**Explanation.** `area` and `is_square` are read-only properties computed on demand —
+they stay correct even when `width`/`height` change. Because there is no `area`
+setter, assigning `r.area = 100` raises `AttributeError`. This is the Pythonic
+replacement for `get_area()` methods.
+
+### G. Expert Example — properties hiding a real invariant
+
+## CELL: code
+
+class BankAccount:
+    """An account whose balance can never go negative.
+
+    The single underscore attribute `_balance` holds the state; the public
+    `balance` property is the only sanctioned way to read or change it.
+    """
+
+    def __init__(self, owner: str, balance: float = 0.0) -> None:
+        self.owner = owner
+        self.balance = balance          # validated by the setter
+
+    @property
+    def balance(self) -> float:
+        """Current balance."""
+        return self._balance
+
+    @balance.setter
+    def balance(self, value: float) -> None:
+        if value < 0:
+            raise ValueError("balance cannot be negative")
+        self._balance = value
+
+    def deposit(self, amount: float) -> None:
+        """Add money to the account."""
+        if amount <= 0:
+            raise ValueError("deposit must be positive")
+        self.balance += amount          # goes through the setter each step
+
+    def withdraw(self, amount: float) -> None:
+        """Remove money; refuses when the balance would go negative."""
+        if amount <= 0:
+            raise ValueError("withdrawal must be positive")
+        if amount > self.balance:
+            raise ValueError("insufficient funds")
+        self.balance -= amount
+
+    def __repr__(self) -> str:
+        return f"BankAccount(owner={self.owner!r}, balance={self.balance})"
+
+
+acc = BankAccount("Ayesha", 100.0)
+acc.deposit(50.0)
+acc.withdraw(30.0)
+print(acc)
+
+try:
+    acc.balance = -5.0
+except ValueError as error:
+    print("Rejected:", error)
+
+## CELL: md
+
+**Explanation.** Every route into `_balance` — the constructor, `deposit`, `withdraw`,
+even a direct `acc.balance = -5` — passes through the property setter, so the
+non-negative invariant is enforced *everywhere*. Properties give you Java-style
+protection with attribute-style syntax.
+
+### H. Data Science Example — validated dataframe-like columns
+
+## CELL: code
+
+class Column:
+    """A dataset column whose values must all be numbers (for statistics)."""
+
+    def __init__(self, name: str, values: list[float]) -> None:
+        self.name = name
+        self.values = values
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @name.setter
+    def name(self, value: str) -> None:
+        if not value.strip():
+            raise ValueError("column name cannot be empty")
+        self._name = value
+
+    @property
+    def values(self) -> list[float]:
+        return self._values
+
+    @values.setter
+    def values(self, items: list[float]) -> None:
+        numeric = [float(v) for v in items]
+        self._values = numeric
+
+    @property
+    def mean(self) -> float:
+        """Mean of the column (0.0 when empty)."""
+        return sum(self._values) / len(self._values) if self._values else 0.0
+
+    @property
+    def min(self) -> float:
+        return min(self._values)
+
+    @property
+    def max(self) -> float:
+        return max(self._values)
+
+
+col = Column("age", [20, 21, 19, 22, 20])
+print(col.name, "| mean:", col.mean, "| range:", (col.min, col.max))
+
+col.values = [25, 26, 24]     # new data, still validated/converted
+print(col.name, "| new mean:", col.mean)
+
+## CELL: md
+
+**Explanation.** `mean`, `min`, `max` are read-only computed properties — callers
+write `col.mean` instead of `col.mean()`. The setters coerce input to floats, so
+downstream statistics code can trust the data. This mirrors how pandas exposes
+`df['age'].mean()`.
+
+### I. Common Mistakes
+
+- ❌ Forgetting the `@property` decorator on the getter (then `obj.gpa` returns a bound method).
+- ❌ Naming the getter and the backing attribute the same (`self.gpa` inside the
+  property) → infinite recursion.
+- ❌ Defining a setter without first defining the getter.
+- ❌ Using properties for trivial passthrough (`return self._x`) — fine, but only
+  add them when you actually need rules or a computed value.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Circle` with a `radius` property (reject `radius <= 0`) and read-only
+properties `diameter` and `area` (`math.pi * r**2`). Show that changing `radius`
+updates `diameter` and `area`.
+
+**Challenge exercise**
+
+Create a `Password` class that stores a password in a private `_value` but exposes
+`masked` (read-only, e.g. `"****"` when non-empty, `"(empty)"` otherwise) and a
+setter `value` that rejects passwords shorter than 8 characters. Prove the raw
+password is not reachable through a public property.
+
+### K. Quick Review
+
+- `@property` turns methods into attribute-style access.
+- Setters run on assignment → validation everywhere.
+- Read-only properties are ideal for computed values.
+- Use properties when you need rules; plain attributes otherwise.
+- Properties keep call sites clean and preserve backward compatibility.
+
+---
+
+## 🏁 End of Notebook 02 — Summary & Exercise Solutions
+
+### What you learned
+
+- `__init__` constructors: setup, defaults, validation, alternative constructors.
+- Instance vs class vs static members — what each is for.
+- Encapsulation and the public / protected / private conventions.
+- Name mangling (`__x` → `_ClassName__x`) and its real purpose.
+- Getters/setters and the much cleaner `@property` equivalent.
+
+### Solutions to exercises
+
+> Try the exercises first! Solutions are here only for checking.
+
+**2.1 — Beginner: `Profile`**
+
+## CELL: code
+
+class Profile:
+    def __init__(self, username, followers=0, posts=0):
+        self.username = username
+        self.followers = followers
+        self.posts = posts
+
+    def summary(self):
+        return (f"{self.username}: {self.followers} followers, "
+                f"{self.posts} posts")
+
+print(Profile("ds_ayesha", 1200, 45).summary())
+print(Profile("ml_bilal", 800).summary())
+print(Profile("new_user").summary())
+
+## CELL: md
+
+**2.1 — Challenge: `TimeOfDay`**
+
+## CELL: code
+
+class TimeOfDay:
+    def __init__(self, hour, minute):
+        if not 0 <= hour <= 23:
+            raise ValueError("hour must be 0-23")
+        if not 0 <= minute <= 59:
+            raise ValueError("minute must be 0-59")
+        self.hour = hour
+        self.minute = minute
+
+    def as_string(self):
+        return f"{self.hour:02d}:{self.minute:02d}"
+
+print(TimeOfDay(9, 5).as_string())     # 09:05
+print(TimeOfDay(23, 59).as_string())   # 23:59
+try:
+    TimeOfDay(24, 0)
+except ValueError as e:
+    print("Rejected:", e)
+
+## CELL: md
+
+**2.2 — Beginner: `GradeTracker`**
+
+## CELL: code
+
+class GradeTracker:
+    def __init__(self, student_name):
+        self.student_name = student_name
+        self.grades = []
+
+    def add_grade(self, score):
+        if not 0 <= score <= 100:
+            raise ValueError("score must be 0-100")
+        self.grades.append(score)
+
+    def average(self):
+        return sum(self.grades) / len(self.grades) if self.grades else 0.0
+
+g = GradeTracker("Ayesha")
+for score in [85, 92, 78]:
+    g.add_grade(score)
+print(g.student_name, round(g.average(), 2))   # 85.0
+
+## CELL: md
+
+**2.2 — Challenge: `Playlist`**
+
+## CELL: code
+
+class Playlist:
+    def __init__(self, title):
+        self.title = title
+        self._songs = []
+
+    def add(self, song):
+        self._songs.append(song)
+
+    def play_next(self):
+        if not self._songs:
+            raise IndexError("playlist is empty")
+        return self._songs.pop(0)
+
+    def remaining(self):
+        return len(self._songs)
+
+p = Playlist("Study Beats")
+for s in ["Lo-Fi 1", "Lo-Fi 2", "Focus Mix"]:
+    p.add(s)
+while p.remaining():
+    print("playing:", p.play_next())
+print("remaining:", p.remaining())
+
+## CELL: md
+
+**2.3 — Beginner: `Bank`**
+
+## CELL: code
+
+class Bank:
+    total_money = 0
+
+    def __init__(self, owner, balance):
+        self.owner = owner
+        self.balance = balance
+        Bank.total_money += balance
+
+    def deposit(self, amount):
+        self.balance += amount
+        Bank.total_money += amount
+
+a = Bank("Ayesha", 500)
+b = Bank("Bilal", 300)
+a.deposit(200)
+print("Bank.total_money:", Bank.total_money)   # 1000
+
+## CELL: md
+
+**2.3 — Challenge: `Temperature.from_fahrenheit`**
+
+## CELL: code
+
+class Temperature:
+    unit = "C"
+
+    def __init__(self, celsius):
+        self.celsius = celsius
+
+    @classmethod
+    def from_fahrenheit(cls, fahrenheit):
+        return cls((fahrenheit - 32) * 5 / 9)
+
+print(round(Temperature.from_fahrenheit(98.6).celsius, 2))   # 37.0
+
+## CELL: md
+
+**2.4 — Beginner: `MathUtils`**
+
+## CELL: code
+
+class MathUtils:
+    @staticmethod
+    def is_even(n):
+        return n % 2 == 0
+
+    @staticmethod
+    def is_prime(n):
+        if n < 2:
+            return False
+        for d in range(2, int(n ** 0.5) + 1):
+            if n % d == 0:
+                return False
+        return True
+
+for n in [0, 1, 2, 7, 9, 13]:
+    print(n, "even?", MathUtils.is_even(n), "| prime?", MathUtils.is_prime(n))
+
+## CELL: md
+
+**2.4 — Challenge: `DataQuality`**
+
+## CELL: code
+
+class DataQuality:
+    @staticmethod
+    def missing_count(column):
+        return sum(1 for v in column if v is None or v == "")
+
+    @staticmethod
+    def unique_count(column):
+        return len({v for v in column if v is not None and v != ""})
+
+    @staticmethod
+    def summary(column):
+        numeric = [v for v in column if isinstance(v, (int, float))]
+        return {
+            "missing": DataQuality.missing_count(column),
+            "unique": DataQuality.unique_count(column),
+            "min": min(numeric) if numeric else None,
+            "max": max(numeric) if numeric else None,
+        }
+
+print(DataQuality.summary([1, 2, 2, None, "", 5]))
+
+## CELL: md
+
+**2.5 — Beginner: `SafeCounter`**
+
+## CELL: code
+
+class SafeCounter:
+    def __init__(self):
+        self._count = 0
+
+    def increment(self):
+        self._count += 1
+
+    def get_count(self):
+        return self._count
+
+c = SafeCounter()
+c.increment()
+c.increment()
+print(c.get_count())   # 2
+
+## CELL: md
+
+**2.5 — Challenge: `DatasetView`**
+
+## CELL: code
+
+class DatasetView:
+    def __init__(self, rows):
+        self._rows = [list(r) for r in rows]
+
+    def rows(self):
+        return [list(r) for r in self._rows]   # defensive copy
+
+    def add_row(self, row):
+        self._rows.append(list(row))
+
+d = DatasetView([[1, 2], [3, 4]])
+external = d.rows()
+external.append([99, 99])          # mutating the copy...
+print("Internal rows still:", d.rows())   # ...internal data is safe
+
+## CELL: md
+
+**2.6 — Beginner: `Wallet`**
+
+## CELL: code
+
+class Wallet:
+    def __init__(self, owner, pin):
+        self.owner = owner
+        self._transactions = []
+        self.__pin = pin
+
+    def pay(self, amount):
+        self._transactions.append(amount)
+
+    def statement(self):
+        return list(self._transactions)
+
+w = Wallet("Ayesha", 1234)
+w.pay(50)
+w.pay(20)
+print(w.statement())
+print(w.__dict__)     # notice '_Wallet__pin'
+
+## CELL: md
+
+**2.6 — Challenge: `Rectangle`/`Square` with protected attributes**
+
+## CELL: code
+
+class Rectangle:
+    def __init__(self, width, height):
+        self._width = width
+        self._height = height
+
+    def area(self):
+        return self._width * self._height
+
+
+class Square(Rectangle):
+    def __init__(self, side):
+        # _width/_height are protected: visible to subclasses
+        super().__init__(side, side)
+
+
+print(Rectangle(3, 4).area())   # 12
+print(Square(5).area())         # 25
+# If Square had tried to set self.__width, it would create a NEW mangled
+# attribute _Square__width instead of touching the parent's _Rectangle__width.
+
+## CELL: md
+
+**2.7 — Beginner: `SecretBox`**
+
+## CELL: code
+
+class SecretBox:
+    def __init__(self, password):
+        self.__password = password
+
+box = SecretBox("hunter2")
+print(box.__dict__)                              # {'_SecretBox__password': 'hunter2'}
+print(box._SecretBox__password)                  # hunter2 (mangled access)
+
+## CELL: md
+
+**2.7 — Challenge: `Parent`/`Child` private slots**
+
+## CELL: code
+
+class Parent:
+    def __init__(self):
+        self.__data = "parent"
+
+    def get_data(self):
+        return self.__data
+
+
+class Child(Parent):
+    def __init__(self):
+        super().__init__()
+        self.__data = "child"
+
+    def get_child_data(self):
+        return self.__data
+
+c = Child()
+print(c.get_data())        # parent  (_Parent__data)
+print(c.get_child_data())  # child   (_Child__data)
+
+## CELL: md
+
+**2.8 — Beginner: `FahrenheitThermometer`**
+
+## CELL: code
+
+class FahrenheitThermometer:
+    def __init__(self):
+        self._celsius = 0.0
+
+    def set_celsius(self, value):
+        if value < -273.15:
+            raise ValueError("below absolute zero")
+        self._celsius = value
+
+    def get_fahrenheit(self):
+        return self._celsius * 9 / 5 + 32
+
+t = FahrenheitThermometer()
+t.set_celsius(25)
+print(t.get_fahrenheit())   # 77.0
+
+## CELL: md
+
+**2.8 — Challenge: `BankAccount` with transaction log**
+
+## CELL: code
+
+class BankAccount:
+    def __init__(self, owner, balance=0.0):
+        self.owner = owner
+        self._transactions = []
+        self.set_balance(balance)
+
+    def set_balance(self, value):
+        if value < 0:
+            raise ValueError("balance cannot be negative")
+        self._balance = value
+
+    def get_balance(self):
+        return self._balance
+
+    def withdraw(self, amount):
+        if amount > self._balance:
+            raise ValueError("insufficient funds")
+        self._transactions.append(("withdraw", amount))
+        self.set_balance(self._balance - amount)
+
+    def get_transactions(self):
+        return list(self._transactions)   # copy -- callers can't mutate the log
+
+acc = BankAccount("Ayesha", 100)
+acc.withdraw(30)
+acc.withdraw(20)
+print(acc.get_balance(), acc.get_transactions())
+
+## CELL: md
+
+**2.9 — Beginner: `Circle`**
+
+## CELL: code
+
+import math
+
+class Circle:
+    def __init__(self, radius):
+        self.radius = radius
+
+    @property
+    def radius(self):
+        return self._radius
+
+    @radius.setter
+    def radius(self, value):
+        if value <= 0:
+            raise ValueError("radius must be positive")
+        self._radius = value
+
+    @property
+    def diameter(self):
+        return 2 * self._radius
+
+    @property
+    def area(self):
+        return math.pi * self._radius ** 2
+
+c = Circle(2)
+print(c.diameter, round(c.area, 2))   # 4 12.57
+c.radius = 3
+print(c.diameter, round(c.area, 2))   # 6 28.27
+
+## CELL: md
+
+**2.9 — Challenge: `Password`**
+
+## CELL: code
+
+class Password:
+    def __init__(self, value):
+        self.value = value
+
+    @property
+    def value(self):
+        raise AttributeError("password cannot be read")
+
+    @value.setter
+    def value(self, new_value):
+        if len(new_value) < 8:
+            raise ValueError("password must be at least 8 characters")
+        self._value = new_value
+
+    @property
+    def masked(self):
+        return "****" if self._value else "(empty)"
+
+p = Password("sup3rsecret")
+print(p.masked)
+try:
+    print(p.value)
+except AttributeError as e:
+    print("Blocked:", e)
+try:
+    Password("short")
+except ValueError as e:
+    print("Rejected:", e)
+
+## CELL: md
+
+---
+
+### ▶️ Next notebook
+
+Continue with **[03 — Inheritance & Polymorphism](03_Inheritance_and_Polymorphism.ipynb)**: single,
+multilevel, multiple and hierarchical inheritance, method overriding, `super()`,
+polymorphism and duck typing.
+
+Back to the [course README](../README.md).

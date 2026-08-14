@@ -1,0 +1,2349 @@
+## CELL: md
+
+# OOP for Data Science
+### Object-Oriented Programming in Python · Notebook 08
+
+[← 07 · Advanced Python OOP](07_Advanced_Python_OOP.ipynb) · [09 · Capstone Mini-Project →](09_OOP_Mini_Project.ipynb) · [Course README](../README.md)
+
+> Prerequisite: Notebooks 01–07. This notebook applies everything you learned to
+> real Data Science components. It uses **only the Python standard library** — no
+> pandas, numpy or sklearn required.
+
+---
+
+### Learning outcomes for this notebook
+
+After this notebook you will be able to:
+
+- Build a reusable **`Dataset`** / **`DataLoader`** that reads real CSV files.
+- Design **`DataCleaner`**, **`DataPreprocessor`** and **`FeatureEngineer`** classes.
+- Create an abstract **`Model`** with `RegressionModel` and `ClassificationModel` children.
+- Evaluate models with a **`ModelEvaluator`**.
+- Compose everything into an **`MLPipeline`** and track experiments.
+- Explain *why* OOP improves organisation, reuse, maintainability and testing in DS.
+
+---
+
+## Module 8 · OOP in Data Science
+
+## 8.1 Why OOP Matters in Data Science
+
+### A. Learning Objectives
+
+- Articulate the benefits of OOP for Data Science code.
+- Map OOP concepts to the DS workflow.
+
+### B. Theory
+
+Data Science codebases grow: experiments, preprocessing variants, model families,
+reports. Without structure they become unmaintainable notebooks of copy-pasted
+code. OOP gives you:
+
+| OOP concept | Data Science benefit |
+|-------------|----------------------|
+| **Classes** | Each pipeline stage is a named, testable component. |
+| **Encapsulation** | Data + cleaning rules live together; internals stay private. |
+| **Inheritance** | `LinearRegression` and `DecisionTree` share one `Model` contract. |
+| **Abstraction** | `fit()`/`predict()` hide the algorithm's internals. |
+| **Polymorphism** | One evaluator works on any model; one loop runs any pipeline. |
+| **Composition** | A pipeline owns its steps; swap them freely. |
+| **Dataclasses** | Configs and experiment results are clean value objects. |
+| **Dependency injection** | Loaders, trackers and metrics plug in without edits. |
+
+```mermaid
+flowchart LR
+    L[DataLoader] --> C[DataCleaner]
+    C --> F[FeatureEngineer]
+    F --> M[Model]
+    M --> E[ModelEvaluator]
+    E --> T[ExperimentTracker]
+    T --> P[MLPipeline]
+```
+
+This notebook builds each box as a class. Notebook 09 turns them into a capstone.
+
+### C. Key Terms
+
+| Term | Meaning |
+|------|---------|
+| **Pipeline** | The ordered sequence: load → clean → features → model → evaluate. |
+| **Artifact** | A saved/loaded object (dataset, model, metrics). |
+| **Experiment** | One configurable run with logged parameters and metrics. |
+| **Baseline** | A trivial model used as a sanity-check reference. |
+
+---
+
+## 8.2 The `Dataset` Class
+
+### A. Learning Objectives
+
+- Wrap tabular data in a class with useful, reusable methods.
+- Read real CSV files robustly with the standard library.
+
+### B. Theory
+
+The first class every DS project needs is a **Dataset**: a table with column names
+and rows, plus the operations you repeat constantly (`head`, `shape`, column
+access, summary stats). Keeping these in one class means every script reuses the
+same tested code.
+
+### E. Beginner Example
+
+## CELL: code
+
+import csv
+from pathlib import Path
+
+
+def find_data_dir() -> Path:
+    """Locate the course data directory from wherever the kernel runs."""
+    start = Path.cwd().resolve()
+    for directory in [start, *start.parents]:
+        for candidate in (directory / "course" / "data", directory / "data"):
+            if (candidate / "sample_students.csv").is_file():
+                return candidate
+    raise FileNotFoundError("course data directory (course/data) not found")
+
+
+DATA_DIR = find_data_dir()
+print("Data directory:", DATA_DIR)
+
+## CELL: md
+
+The helper `find_data_dir()` walks up from the current directory until it finds
+`course/data` — so the same notebook runs from the `course/` folder, the repo root,
+or a subfolder. Now the `Dataset` class itself:
+
+## CELL: code
+
+class Dataset:
+    """A tabular dataset: column names plus rows, with common helpers.
+
+    This is a small, dependency-free stand-in for a real table library.
+    """
+
+    def __init__(self, column_names, rows):
+        self.column_names = list(column_names)
+        self.rows = [list(row) for row in rows]
+
+    def shape(self):
+        """Return (n_rows, n_columns)."""
+        return len(self.rows), len(self.column_names)
+
+    def head(self, n=5):
+        """Return the header plus the first `n` rows (like pandas .head())."""
+        return [self.column_names] + self.rows[:n]
+
+    def column(self, name):
+        """Return one column as a list of raw values."""
+        index = self.column_names.index(name)
+        return [row[index] for row in self.rows]
+
+    def column_float(self, name):
+        """Return one column as floats (raises ValueError on bad data)."""
+        return [float(value) for value in self.column(name)]
+
+    def numeric_columns(self):
+        """Names of columns whose values are all numeric."""
+        numeric = []
+        for index, name in enumerate(self.column_names):
+            try:
+                for row in self.rows:
+                    float(row[index])
+                numeric.append(name)
+            except (TypeError, ValueError):
+                continue
+        return numeric
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __repr__(self):
+        return f"Dataset(columns={self.column_names!r}, rows={len(self.rows)})"
+
+
+# Load the sample students CSV manually with the csv module, then wrap it:
+with open(DATA_DIR / "sample_students.csv", newline="", encoding="utf-8") as f:
+    reader = csv.reader(f)
+    header = next(reader)
+    rows = list(reader)
+
+students = Dataset(header, rows)
+print(students)
+print("Shape:", students.shape())
+print("Numeric columns:", students.numeric_columns())
+for row in students.head(3):
+    print(row)
+
+## CELL: md
+
+**Explanation.** `Dataset` centralises the table's shape, preview, column access and
+type detection. Note `__len__` and `__repr__` (Notebook 04) make the object behave
+like a native container. Notebooks 01's tiny `Dataset` is now grown up.
+
+### F. Intermediate Example — a `DataLoader` for CSV files
+
+## CELL: code
+
+class DataLoader:
+    """Reads CSV files into Dataset objects.
+
+    Loaders are a classic DS class: one place owns file-format knowledge so
+    every other component receives a ready-to-use Dataset.
+    """
+
+    def __init__(self, data_dir: Path):
+        self.data_dir = Path(data_dir)
+
+    def load_csv(self, filename: str) -> Dataset:
+        """Load a CSV file from the data directory."""
+        path = self.data_dir / filename
+        if not path.is_file():
+            raise FileNotFoundError(f"no such data file: {path}")
+        with open(path, newline="", encoding="utf-8") as f:
+            reader = csv.reader(f)
+            header = next(reader)
+            rows = list(reader)
+        return Dataset(header, rows)
+
+
+loader = DataLoader(DATA_DIR)
+students = loader.load_csv("sample_students.csv")
+print(students)
+print("Head:")
+for row in students.head(3):
+    print(" ", row)
+
+## CELL: md
+
+**Explanation.** `DataLoader` encapsulates *where data lives* and *how it is parsed*.
+Any component can ask `loader.load_csv("...")` and get a `Dataset` — no one else
+needs to know about `csv` or paths. That separation is dependency management in
+action (Notebook 06, DIP).
+
+### G. Expert Example — a typed, documented Dataset
+
+## CELL: code
+
+from typing import Any
+
+
+class Dataset:
+    """A typed tabular dataset with summary statistics.
+
+    Attributes:
+        column_names (list[str]): Ordered column names.
+        rows (list[list[Any]]): Data rows, one list per row.
+
+    Example:
+        >>> ds = Dataset(["a", "b"], [[1, 2], [3, 4]])
+        >>> ds.shape()
+        (2, 2)
+    """
+
+    def __init__(self, column_names: list[str], rows: list[list[Any]]) -> None:
+        self.column_names = list(column_names)
+        self.rows = [list(row) for row in rows]
+
+    def column(self, name: str) -> list[Any]:
+        """Return one column's raw values."""
+        index = self.column_names.index(name)
+        return [row[index] for row in self.rows]
+
+    def column_float(self, name: str) -> list[float]:
+        """Return one column coerced to floats."""
+        return [float(value) for value in self.column(name)]
+
+    def mean(self, name: str) -> float:
+        """Arithmetic mean of a numeric column."""
+        values = self.column_float(name)
+        return sum(values) / len(values) if values else 0.0
+
+    def min(self, name: str) -> float:
+        return min(self.column_float(name))
+
+    def max(self, name: str) -> float:
+        return max(self.column_float(name))
+
+    def describe(self, name: str) -> str:
+        """A one-line summary of a numeric column."""
+        return (f"{name}: mean={self.mean(name):.2f}, "
+                f"min={self.min(name):.2f}, max={self.max(name):.2f}")
+
+    def shape(self) -> tuple[int, int]:
+        return len(self.rows), len(self.column_names)
+
+    def __repr__(self) -> str:
+        return f"Dataset(columns={self.column_names!r}, rows={len(self.rows)})"
+
+
+students = loader.load_csv("sample_students.csv")
+for column in ["gpa", "age", "attendance"]:
+    print(students.describe(column))
+
+## CELL: md
+
+**Explanation.** With type hints, docstrings and a doctest example (Notebook 07),
+this `Dataset` is production-ready documentation. `describe()` reads like a report
+line — the class is the single place that knows how to summarise a column.
+
+### I. Common Mistakes
+
+- ❌ Storing rows as `list[dict]` but then re-implementing column access everywhere.
+- ❌ Returning internal lists directly from `column()` — callers can mutate them
+  (return copies when it matters).
+- ❌ Hard-coding file paths in every cell — use a loader + data directory.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Use `DataLoader` to load `house_prices.csv` and print its shape plus the `price`
+column's mean.
+
+**Challenge exercise**
+
+Add a `filter_rows(predicate)` method to `Dataset` that returns a **new** Dataset
+with only matching rows (leave the original untouched). Filter students with
+`gpa >= 3.5` and print the count.
+
+### K. Quick Review
+
+- `Dataset` wraps a table: columns, rows, helpers.
+- `DataLoader` owns file-format knowledge.
+- Type hints + docstrings make datasets self-documenting.
+- Return copies of internal collections.
+- Every script reuses the same tested dataset code.
+
+---
+
+## 8.3 `DataCleaner` and `DataPreprocessor`
+
+### A. Learning Objectives
+
+- Encapsulate cleaning rules in classes.
+- Chain cleaning steps with clear, composable methods.
+
+### B. Theory
+
+Raw data is messy: missing values, extra whitespace, wrong types. A **cleaner**
+owns the *rules*; a **preprocessor** owns the *order* of steps. Separating them
+keeps each class single-responsibility (SRP, Notebook 06).
+
+### E. Beginner Example — a rule-based cleaner
+
+## CELL: code
+
+class DataCleaner:
+    """Encapsulates common cleaning rules for row dictionaries.
+
+    Each rule is one method; clean() applies them in order.
+    """
+
+    def __init__(self, required_columns):
+        self.required_columns = list(required_columns)
+
+    def drop_incomplete(self, rows):
+        """Keep only rows that have all required columns filled."""
+        return [
+            row for row in rows
+            if all(row.get(col) not in (None, "") for col in self.required_columns)
+        ]
+
+    def strip_strings(self, rows):
+        """Trim whitespace from every string value."""
+        for row in rows:
+            for key, value in row.items():
+                if isinstance(value, str):
+                    row[key] = value.strip()
+        return rows
+
+    def coerce_numbers(self, rows, numeric_columns):
+        """Convert listed columns to float, dropping rows that cannot convert."""
+        cleaned = []
+        for row in rows:
+            try:
+                for col in numeric_columns:
+                    row[col] = float(row[col])
+                cleaned.append(row)
+            except (TypeError, ValueError):
+                continue     # row is unusable -> skip it
+        return cleaned
+
+    def clean(self, rows):
+        """Apply the standard cleaning sequence."""
+        rows = [dict(row) for row in rows]            # defensive copies
+        rows = self.drop_incomplete(rows)
+        rows = self.strip_strings(rows)
+        return rows
+
+
+dirty = [
+    {"name": "  Ayesha ", "gpa": "3.8"},
+    {"name": "", "gpa": "2.5"},                      # dropped: empty name
+    {"name": "Bilal", "gpa": None},                  # dropped: missing gpa
+    {"name": " CHLOE ", "gpa": "3.0"},
+]
+cleaner = DataCleaner(required_columns=["name", "gpa"])
+print(cleaner.clean(dirty))
+
+## CELL: md
+
+**Explanation.** Each cleaning rule is one small method; `clean()` composes them.
+Callers write `cleaner.clean(rows)` and never see the rule book. Adding a new rule
+means adding a method — no call-site changes (OCP).
+
+### F. Intermediate Example — a preprocessing pipeline of steps
+
+## CELL: code
+
+class PreprocessStep:
+    """Base for a preprocessing step (Strategy pattern, Notebook 06)."""
+
+    def apply(self, rows):
+        raise NotImplementedError
+
+
+class DropMissing(PreprocessStep):
+    def __init__(self, columns):
+        self.columns = columns
+
+    def apply(self, rows):
+        return [r for r in rows if all(r.get(c) not in (None, "") for c in self.columns)]
+
+
+class FillMean(PreprocessStep):
+    """Fills a numeric column's missing values with its mean."""
+
+    def __init__(self, column):
+        self.column = column
+
+    def apply(self, rows):
+        present = [r[self.column] for r in rows if r.get(self.column) not in (None, "")]
+        mean = sum(present) / len(present) if present else 0.0
+        for row in rows:
+            if row.get(self.column) in (None, ""):
+                row[self.column] = mean
+        return rows
+
+
+class DataPreprocessor:
+    """Owns the ORDER of steps; each step is a swappable strategy."""
+
+    def __init__(self, steps):
+        self.steps = steps
+
+    def preprocess(self, rows):
+        current = [dict(r) for r in rows]
+        for step in self.steps:
+            current = step.apply(current)
+        return current
+
+
+rows = [
+    {"age": 20, "score": 80.0},
+    {"age": 21, "score": None},
+    {"age": None, "score": 70.0},
+]
+preprocessor = DataPreprocessor([
+    FillMean("age"),        # 20.5 fills the missing age
+    DropMissing(["score"]), # drops the row with the missing score
+])
+print(preprocessor.preprocess(rows))
+
+## CELL: md
+
+**Explanation.** `FillMean` and `DropMissing` are strategies (Notebook 06); the
+preprocessor decides the order. Reordering or adding a step is a one-line change at
+the construction site. This is the design used by real preprocessing libraries.
+
+### G. Expert Example — typed cleaner with logging
+
+## CELL: code
+
+class DataCleaner:
+    """A cleaner that reports what it did (auditable preprocessing).
+
+    Attributes:
+        required_columns (list[str]): Columns that must be non-empty.
+        numeric_columns (list[str]): Columns coerced to float.
+    """
+
+    def __init__(self, required_columns: list[str], numeric_columns: list[str]) -> None:
+        self.required_columns = required_columns
+        self.numeric_columns = numeric_columns
+
+    def clean(self, rows: list[dict]) -> list[dict]:
+        """Return cleaned rows and log how many rows were removed."""
+        original = len(rows)
+        rows = [dict(row) for row in rows]
+        rows = self._drop_incomplete(rows)
+        rows = self._coerce_numeric(rows)
+        print(f"cleaned: {original} rows -> {len(rows)} rows "
+              f"({original - len(rows)} removed)")
+        return rows
+
+    def _drop_incomplete(self, rows: list[dict]) -> list[dict]:
+        return [
+            row for row in rows
+            if all(row.get(col) not in (None, "") for col in self.required_columns)
+        ]
+
+    def _coerce_numeric(self, rows: list[dict]) -> list[dict]:
+        kept = []
+        for row in rows:
+            try:
+                for col in self.numeric_columns:
+                    row[col] = float(row[col])
+                kept.append(row)
+            except (TypeError, ValueError):
+                continue
+        return kept
+
+
+# Use it with the students CSV, loaded as row dictionaries:
+with open(DATA_DIR / "sample_students.csv", newline="", encoding="utf-8") as f:
+    raw_rows = list(csv.DictReader(f))
+
+cleaner = DataCleaner(
+    required_columns=["student_id", "name", "gpa"],
+    numeric_columns=["age", "gpa", "attendance", "hours_studied"],
+)
+cleaned = cleaner.clean(raw_rows)
+print("First cleaned row:", cleaned[0])
+
+## CELL: md
+
+**Explanation.** The professional cleaner copies inputs, logs its effect, and
+separates rules into private helpers. `cleaned[0]` now has numeric `gpa`,
+`attendance` and `hours_studied` — ready for modelling.
+
+### I. Common Mistakes
+
+- ❌ Mutating the caller's rows in place (copy first!).
+- ❌ Hard-coding cleaning rules into model code — separate the concerns.
+- ❌ Silently dropping rows without telling anyone — log it.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Extend `DataCleaner` with a `drop_outliers(column, factor=3)` rule that removes
+rows more than `factor` standard deviations from the mean.
+
+**Challenge exercise**
+
+Build a `DataPreprocessor` with steps `DropMissing`, `FillMean` and `CoerceFloat`
+for the students data; run it and report rows before/after.
+
+### K. Quick Review
+
+- Cleaners own the *rules*; preprocessors own the *order*.
+- Each rule is one method; `clean()` composes them.
+- Copy inputs before cleaning.
+- Log what you remove — silent drops hide bugs.
+- Steps as strategies = reorder and extend freely.
+
+---
+
+## 8.4 `FeatureEngineer`
+
+### A. Learning Objectives
+
+- Encapsulate feature-creation logic in classes.
+- Build features that are consistent between train and test (fit/transform).
+
+### B. Theory
+
+**Feature engineering** turns raw columns into useful model inputs. The professional
+pattern is `fit()` (learn parameters from training data) + `transform()` (apply
+them), so the *same* transform works on new data later.
+
+### E. Beginner Example — simple engineered features
+
+## CELL: code
+
+class FeatureEngineer:
+    """Adds derived features to a dataset."""
+
+    def __init__(self):
+        self.sqft_mean = None
+
+    def fit(self, rows):
+        """Learn statistics needed by transforms (from training data only)."""
+        sqft = [float(r["sqft"]) for r in rows if r.get("sqft") is not None]
+        self.sqft_mean = sum(sqft) / len(sqft)
+        return self
+
+    def transform(self, rows):
+        """Return new rows with engineered features added."""
+        out = []
+        for row in rows:
+            row = dict(row)
+            # CSV values arrive as strings -> coerce to float for math
+            row["sqft_per_bedroom"] = float(row["sqft"]) / max(float(row["bedrooms"]), 1)
+            row["price_per_sqft"] = float(row["price"]) / float(row["sqft"])
+            row["sqft_above_mean"] = float(row["sqft"]) - self.sqft_mean
+            out.append(row)
+        return out
+
+    def fit_transform(self, rows):
+        """Learn then apply -- the standard shortcut."""
+        self.fit(rows)
+        return self.transform(rows)
+
+
+houses = loader.load_csv("house_prices.csv")
+house_dicts = [dict(zip(houses.column_names, r)) for r in houses.rows]
+
+engineer = FeatureEngineer()
+engineered = engineer.fit_transform(house_dicts)
+print("Engineered columns:", list(engineered[0].keys()))
+print("Example row:", engineered[0])
+
+## CELL: md
+
+**Explanation.** `fit` learns the training mean; `transform` applies both *stateless*
+derived features (`price_per_sqft`) and the learned one (`sqft_above_mean`).
+Because `transform` uses only stored parameters, it works unchanged on new rows —
+exactly what real feature engineers do.
+
+### F. Intermediate Example — one-hot encoding as a feature step
+
+## CELL: code
+
+class OneHotEncoder:
+    """Turns a categorical column into binary indicator columns.
+
+    The categories are learned in fit() so transform() can handle unseen
+    values without crashing.
+    """
+
+    def __init__(self, column):
+        self.column = column
+        self.categories = []
+
+    def fit(self, rows):
+        self.categories = sorted({r[self.column] for r in rows})
+        return self
+
+    def transform(self, rows):
+        out = []
+        for row in rows:
+            row = dict(row)
+            value = row.pop(self.column)
+            for category in self.categories:
+                row[f"{self.column}__{category}"] = 1.0 if value == category else 0.0
+            out.append(row)
+        return out
+
+    def fit_transform(self, rows):
+        self.fit(rows)
+        return self.transform(rows)
+
+
+student_rows = [dict(zip(students.column_names, r)) for r in students.rows]
+encoder = OneHotEncoder("age")          # treat age as categorical for the demo
+encoded = encoder.fit_transform(student_rows)
+print("Example encoded row:")
+print(encoded[0])
+print("Categories learned:", encoder.categories)
+
+## CELL: md
+
+**Explanation.** `fit` records the categories seen in training; `transform` expands
+them into binary columns and removes the original. A new student whose age is not
+in the training set simply gets all zeros — no crash, consistent width.
+
+### G. Expert Example — composable feature steps
+
+## CELL: code
+
+class FeatureStep:
+    """Interface: fit/transform/fit_transform (Notebook 04 abstractions)."""
+
+    def fit(self, rows):
+        return self
+
+    def transform(self, rows):
+        raise NotImplementedError
+
+    def fit_transform(self, rows):
+        self.fit(rows)
+        return self.transform(rows)
+
+
+class RatioFeature(FeatureStep):
+    """Adds a numerator/denominator ratio feature."""
+
+    def __init__(self, numerator, denominator, name):
+        self.numerator = numerator
+        self.denominator = denominator
+        self.name = name
+
+    def transform(self, rows):
+        out = []
+        for row in rows:
+            row = dict(row)
+            numerator = float(row[self.numerator])
+            denominator = max(float(row[self.denominator]), 1e-9)
+            row[self.name] = numerator / denominator
+            out.append(row)
+        return out
+
+
+class FeaturePipeline:
+    """Composes feature steps in order (composition, Notebook 05)."""
+
+    def __init__(self, steps: list[FeatureStep]):
+        self.steps = steps
+
+    def fit(self, rows):
+        for step in self.steps:
+            step.fit(rows)
+        return self
+
+    def transform(self, rows):
+        current = rows
+        for step in self.steps:
+            current = step.transform(current)
+        return current
+
+    def fit_transform(self, rows):
+        self.fit(rows)
+        return self.transform(rows)
+
+
+feature_pipeline = FeaturePipeline([
+    RatioFeature("price", "sqft", "price_per_sqft"),
+    RatioFeature("sqft", "bedrooms", "sqft_per_bedroom"),
+])
+features = feature_pipeline.fit_transform(house_dicts)
+print("Feature names:", list(features[0].keys()))
+print("Sample:", {k: round(v, 2) for k, v in features[0].items()
+                  if k in ("price_per_sqft", "sqft_per_bedroom")})
+
+## CELL: md
+
+**Explanation.** A `FeaturePipeline` composes `FeatureStep` objects — the same
+composition pattern as the preprocessor. Adding a feature = adding one step.
+Everything stays `fit`/`transform`-compatible, so models and evaluators can treat
+feature pipelines as a single duck-typed stage.
+
+### I. Common Mistakes
+
+- ❌ Leaking test information into training (fit on train, transform test).
+- ❌ Forgetting to store learned parameters (categories, means) for later use.
+- ❌ One giant feature function — split into steps.
+- ❌ Not handling unseen categories in one-hot encoders.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Add a `SquaredFeature("sqft")` step to the `FeaturePipeline` and rerun it.
+
+**Challenge exercise**
+
+Build a `StandardScaler` step with `fit` (stores mean and std) and `transform`
+(z-scores). Fit on the first 10 houses and transform the remaining 10 — the
+"fit on train, transform on test" discipline.
+
+### K. Quick Review
+
+- Feature engineers follow fit/transform (learn then apply).
+- Steps are small composable classes.
+- One-hot encoders must store their learned categories.
+- Never leak test information into fit.
+- FeaturePipeline + steps = the Notebook 09 pattern.
+
+---
+
+## 8.5 Models: Base, Regression and Classification
+
+### A. Learning Objectives
+
+- Design an abstract `Model` contract with `fit`/`predict`.
+- Build `RegressionModel` and `ClassificationModel` subclasses.
+- Write small, dependency-free models that still behave realistically.
+
+### B. Theory
+
+This is where abstraction and inheritance pay off (Notebooks 03–04): every model
+exposes `fit(X, y)` and `predict(X)`, so the evaluator and pipeline treat them all
+identically.
+
+```mermaid
+classDiagram
+    class Model {
+        <<abstract>>
+        +fit(X, y)
+        +predict(X)
+    }
+    class RegressionModel
+    class ClassificationModel
+    class MeanBaseline
+    class ThresholdClassifier
+    Model <|-- RegressionModel
+    Model <|-- ClassificationModel
+    RegressionModel <|-- MeanBaseline
+    ClassificationModel <|-- ThresholdClassifier
+```
+
+### E. Beginner Example — the contract
+
+## CELL: code
+
+from abc import ABC, abstractmethod
+
+
+class Model(ABC):
+    """The contract every model in this course honours.
+
+    Subclasses implement fit() and predict(); everything else (evaluation,
+    reporting, pipelines) relies on those two methods.
+    """
+
+    def __init__(self, name: str):
+        self.name = name
+
+    @abstractmethod
+    def fit(self, X, y):
+        """Learn from features X and targets y; return self."""
+
+    @abstractmethod
+    def predict(self, X):
+        """Return predictions for features X."""
+
+    def __repr__(self):
+        return f"{type(self).__name__}({self.name!r})"
+
+
+print("Abstract contract defined. Subclasses implement fit/predict.")
+
+## CELL: md
+
+### F. Intermediate Example — the two model families
+
+## CELL: code
+
+class RegressionModel(Model):
+    """Base for regression models: predicts continuous values."""
+
+    def __init__(self, name):
+        super().__init__(name)
+
+
+class ClassificationModel(Model):
+    """Base for classification models: predicts discrete labels."""
+
+    def __init__(self, name):
+        super().__init__(name)
+
+
+class MeanBaseline(RegressionModel):
+    """The simplest regression: always predict the training mean."""
+
+    def __init__(self):
+        super().__init__("mean_baseline")
+        self.mean = None
+
+    def fit(self, X, y):
+        self.mean = sum(y) / len(y)
+        return self
+
+    def predict(self, X):
+        if self.mean is None:
+            raise RuntimeError("fit() before predict()")
+        return [self.mean for _ in X]
+
+
+class ThresholdClassifier(ClassificationModel):
+    """The simplest classifier: predict 1 when a feature exceeds a threshold."""
+
+    def __init__(self, threshold=0.5):
+        super().__init__("threshold")
+        self.threshold = threshold
+
+    def fit(self, X, y):
+        self.classes = sorted(set(y))
+        return self
+
+    def predict(self, X):
+        return [1 if x > self.threshold else 0 for x in X]
+
+
+reg = MeanBaseline().fit([1, 2, 3], [2.0, 4.0, 6.0])
+clf = ThresholdClassifier(0.5).fit([0.1, 0.9], [0, 1])
+
+print(reg, "->", reg.predict([7, 8]))
+print(clf, "->", clf.predict([0.2, 0.8]))
+
+## CELL: md
+
+**Explanation.** `RegressionModel` and `ClassificationModel` are simple markers —
+but they let pipelines branch on the model *family* when needed, and future
+subclasses automatically belong to the right family. Both children honour the
+`fit`/`predict` contract, so the evaluator (next section) treats them identically.
+
+### G. Expert Example — a real (tiny) linear regression model
+
+## CELL: code
+
+class LinearRegression(RegressionModel):
+    """Ordinary least squares for a SINGLE feature (closed form).
+
+    y = intercept + slope * x, solved analytically -- no external libraries.
+    Accepts X as a flat list of numbers OR a list of single-feature rows
+    (e.g. [[1200], [1450], ...]) so it plugs into pipelines unchanged.
+    """
+
+    def __init__(self):
+        super().__init__("linear_regression")
+        self.intercept = 0.0
+        self.slope = 0.0
+
+    def _flatten(self, X):
+        """Extract the single feature value from flat or nested X."""
+        return [x[0] if isinstance(x, (list, tuple)) else x for x in X]
+
+    def fit(self, X, y):
+        xs = self._flatten(X)
+        if len(xs) != len(y) or len(xs) < 2:
+            raise ValueError("X and y must have equal length >= 2")
+        n = len(xs)
+        mean_x = sum(xs) / n
+        mean_y = sum(y) / n
+        denominator = sum((x - mean_x) ** 2 for x in xs)
+        if denominator == 0:
+            raise ValueError("X has zero variance; cannot fit a line")
+        self.slope = sum((x - mean_x) * (yi - mean_y) for x, yi in zip(xs, y)) / denominator
+        self.intercept = mean_y - self.slope * mean_x
+        return self
+
+    def predict(self, X):
+        if not hasattr(self, "slope"):
+            raise RuntimeError("fit() before predict()")
+        xs = self._flatten(X)
+        return [self.intercept + self.slope * x for x in xs]
+
+
+model = LinearRegression()
+sqft = [float(r["sqft"]) for r in house_dicts]
+price = [float(r["price"]) for r in house_dicts]
+model.fit(sqft, price)
+print(model)
+print(f"y = {model.intercept:,.0f} + {model.slope:.2f} * sqft")
+print("Predict 1500 sqft ->", f"{model.predict([1500])[0]:,.0f}")
+
+## CELL: md
+
+**Explanation.** A working single-feature linear regression in ~20 lines. The class
+documents the math, validates its inputs, and honours the `Model` contract — so it
+plugs straight into the evaluator and pipeline. The fitted equation is
+interpretable, which is often exactly what a baseline needs.
+
+### I. Common Mistakes
+
+- ❌ Forgetting `fit` must return `self` (so `Model().fit(...)` chains).
+- ❌ Raising `NotImplementedError` from `predict` after forgetting to implement it
+  (abstract classes catch this earlier — Notebook 04).
+- ❌ Calling `predict` before `fit` without a clear error.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Add a `MedianBaseline(RegressionModel)` that predicts the training median.
+
+**Challenge exercise**
+
+Add a `SimpleLogistic` classifier: fits by storing the class means, predicts via
+the sign of `(x - boundary)`. Fit and evaluate on small data.
+
+### K. Quick Review
+
+- `Model` is an abstract contract: `fit(X, y)` → self, `predict(X)` → list.
+- Regression vs classification families are subclasses of `Model`.
+- Baselines are real models — evaluate them first!
+- Closed-form models (linear regression) make interpretable baselines.
+- Every model plugs into the same evaluator and pipeline.
+
+---
+
+## 8.6 `ModelEvaluator`
+
+### A. Learning Objectives
+
+- Build one evaluator that works for any model (polymorphism).
+- Compute regression and classification metrics with clean classes.
+
+### B. Theory
+
+The evaluator depends only on the `Model` contract: `predict(X)`. That is
+polymorphism (Notebook 03) — one evaluator, every model.
+
+### E. Beginner Example — a metrics-based evaluator
+
+## CELL: code
+
+class Metric:
+    """A metric with a name and a compute method (Strategy pattern)."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def compute(self, y_true, y_pred):
+        raise NotImplementedError
+
+    def __repr__(self):
+        return f"{self.name}"
+
+
+class MAE(Metric):
+    def __init__(self):
+        super().__init__("MAE")
+
+    def compute(self, y_true, y_pred):
+        return sum(abs(a - b) for a, b in zip(y_true, y_pred)) / len(y_true)
+
+
+class RMSE(Metric):
+    def __init__(self):
+        super().__init__("RMSE")
+
+    def compute(self, y_true, y_pred):
+        import math
+        mse = sum((a - b) ** 2 for a, b in zip(y_true, y_pred)) / len(y_true)
+        return math.sqrt(mse)
+
+
+class R2(Metric):
+    def __init__(self):
+        super().__init__("R2")
+
+    def compute(self, y_true, y_pred):
+        mean_y = sum(y_true) / len(y_true)
+        ss_res = sum((a - b) ** 2 for a, b in zip(y_true, y_pred))
+        ss_tot = sum((a - mean_y) ** 2 for a in y_true)
+        return 1 - ss_res / ss_tot if ss_tot else 0.0
+
+
+class Accuracy(Metric):
+    def __init__(self):
+        super().__init__("Accuracy")
+
+    def compute(self, y_true, y_pred):
+        correct = sum(1 for a, b in zip(y_true, y_pred) if a == b)
+        return correct / len(y_true)
+
+
+class ModelEvaluator:
+    """Evaluates ANY model with a list of metrics (polymorphic)."""
+
+    def __init__(self, metrics: list[Metric]):
+        self.metrics = metrics
+
+    def evaluate(self, model, X, y_true) -> dict[str, float]:
+        """Return {metric_name: value} for this model on (X, y_true)."""
+        y_pred = model.predict(X)
+        return {metric.name: metric.compute(y_true, y_pred) for metric in self.metrics}
+
+
+evaluator = ModelEvaluator([MAE(), RMSE(), R2()])
+print("Linear regression:", evaluator.evaluate(model, sqft, price))
+print("Mean baseline    :", evaluator.evaluate(MeanBaseline().fit(sqft, price), sqft, price))
+
+## CELL: md
+
+**Explanation.** One evaluator, two completely different models — same call. Metrics
+are strategies; adding a metric means adding a class. The output is a plain dict
+ready to be logged by an experiment tracker (Section 8.8).
+
+### F. Intermediate Example — classification evaluation
+
+## CELL: code
+
+class ClassificationEvaluator:
+    """Evaluates classifiers with accuracy, precision, recall and F1."""
+
+    @staticmethod
+    def confusion(y_true, y_pred):
+        """Return (tp, fp, fn) counts treating 1 as the positive class."""
+        tp = sum(1 for a, b in zip(y_true, y_pred) if a == 1 and b == 1)
+        fp = sum(1 for a, b in zip(y_true, y_pred) if a == 0 and b == 1)
+        fn = sum(1 for a, b in zip(y_true, y_pred) if a == 1 and b == 0)
+        return tp, fp, fn
+
+    def evaluate(self, model, X, y_true) -> dict[str, float]:
+        y_pred = model.predict(X)
+        tp, fp, fn = self.confusion(y_true, y_pred)
+        precision = tp / (tp + fp) if tp + fp else 0.0
+        recall = tp / (tp + fn) if tp + fn else 0.0
+        f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+        accuracy = sum(1 for a, b in zip(y_true, y_pred) if a == b) / len(y_true)
+        return {
+            "accuracy": accuracy,
+            "precision": precision,
+            "recall": recall,
+            "f1": f1,
+        }
+
+
+y_true = [1, 0, 1, 1, 0, 1]
+X = [0.9, 0.1, 0.8, 0.95, 0.05, 0.7]
+clf = ThresholdClassifier(0.5).fit(X, y_true)
+print(ClassificationEvaluator().evaluate(clf, X, y_true))
+
+## CELL: md
+
+**Explanation.** Precision, recall, F1 and accuracy come from one confusion-matrix
+helper. The evaluator knows nothing about how the classifier works — it only needs
+`predict`. Swap in any classifier and the report stays identical.
+
+### G. Expert Example — evaluator that splits data (train/test discipline)
+
+## CELL: code
+
+class HoldoutEvaluator:
+    """Splits data, fits on train, evaluates on test -- honest scores.
+
+    Attributes:
+        test_fraction (float): Fraction of rows held out for testing.
+        seed (int): Random seed for a reproducible split.
+    """
+
+    def __init__(self, test_fraction: float = 0.3, seed: int = 42) -> None:
+        self.test_fraction = test_fraction
+        self.seed = seed
+
+    def split(self, rows: list[dict], target: str):
+        """Return (X_train, y_train, X_test, y_test) from row dicts."""
+        import random
+        rng = random.Random(self.seed)
+        shuffled = list(rows)
+        rng.shuffle(shuffled)
+        split_index = int(len(shuffled) * (1 - self.test_fraction))
+        train, test = shuffled[:split_index], shuffled[split_index:]
+        return (
+            [float(r["sqft"]) for r in train], [float(r[target]) for r in train],
+            [float(r["sqft"]) for r in test], [float(r[target]) for r in test],
+        )
+
+    def evaluate(self, model, rows: list[dict], target: str) -> dict[str, float]:
+        X_train, y_train, X_test, y_test = self.split(rows, target)
+        model.fit(X_train, y_train)
+        return {
+            "test_mae": MAE().compute(y_test, model.predict(X_test)),
+            "test_r2": R2().compute(y_test, model.predict(X_test)),
+            "train_rows": len(X_train),
+            "test_rows": len(X_test),
+        }
+
+
+holdout = HoldoutEvaluator(test_fraction=0.3, seed=42)
+print("Linear model (honest scores):", holdout.evaluate(LinearRegression(), house_dicts, "price"))
+print("Mean baseline (honest scores):", holdout.evaluate(MeanBaseline(), house_dicts, "price"))
+
+## CELL: md
+
+**Explanation.** The evaluator fits on train and scores on test — the discipline
+that prevents "great on training data" delusions. The same evaluator works for any
+model, and the seed makes the split reproducible.
+
+### I. Common Mistakes
+
+- ❌ Evaluating on the training data and reporting it as "accuracy".
+- ❌ Leaking test information into `fit` (feature engineers and scalers must fit on train).
+- ❌ Hard-coding metrics in the model class — keep metrics separate.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Add a `MaxError` metric (largest absolute error) and include it in an evaluator run.
+
+**Challenge exercise**
+
+Write a `KFoldEvaluator` (simple 3-fold) that averages a metric over folds.
+
+### K. Quick Review
+
+- Evaluators depend only on `predict` → any model works.
+- Metrics are strategy classes (MAE, RMSE, R2, accuracy, F1).
+- Always evaluate on held-out data.
+- Reproducible splits via a seed.
+- Return plain dicts so trackers can log them.
+
+---
+
+## 8.7 The `MLPipeline`
+
+### A. Learning Objectives
+
+- Compose loader → cleaner → features → model → evaluator into one object.
+- Keep every stage swappable (composition + dependency injection).
+
+### B. Theory
+
+The **pipeline** is the payoff: one object that owns the whole workflow. Each stage
+is injected, so replacing any stage requires no edits inside the pipeline.
+
+```mermaid
+flowchart LR
+    A[DataLoader] --> B[DataCleaner]
+    B --> C[FeatureEngineer]
+    C --> D[Model]
+    D --> E[ModelEvaluator]
+    E --> F[results dict]
+```
+
+### E. Beginner Example — a composed pipeline
+
+## CELL: code
+
+class MLPipeline:
+    """Orchestrates the full workflow with injected stages.
+
+    The pipeline does not know HOW stages work -- only their order.
+    """
+
+    def __init__(self, loader, cleaner, feature_engineer, model, evaluator):
+        self.loader = loader
+        self.cleaner = cleaner
+        self.feature_engineer = feature_engineer
+        self.model = model
+        self.evaluator = evaluator
+
+    def run(self, filename, target, feature_columns):
+        """Load, clean, engineer, fit and evaluate; return a results dict."""
+        dataset = self.loader.load_csv(filename)
+        rows = [dict(zip(dataset.column_names, r)) for r in dataset.rows]
+        rows = self.cleaner.clean(rows)
+        rows = self.feature_engineer.fit_transform(rows)
+        X = [[r[col] for col in feature_columns] for r in rows]
+        y = [float(r[target]) for r in rows]
+        self.model.fit(X, y)
+        return self.evaluator.evaluate(self.model, X, y)
+
+
+class SimpleFeatureEngineer:
+    """A tiny feature engineer for the demo pipeline."""
+
+    def fit_transform(self, rows):
+        return rows   # pass-through: no features added
+
+
+pipeline = MLPipeline(
+    loader=DataLoader(DATA_DIR),
+    cleaner=DataCleaner(required_columns=["sqft", "price"], numeric_columns=["sqft", "price"]),
+    feature_engineer=SimpleFeatureEngineer(),
+    model=LinearRegression(),
+    evaluator=ModelEvaluator([MAE(), R2()]),
+)
+results = pipeline.run("house_prices.csv", "price", feature_columns=["sqft"])
+print(results)
+
+## CELL: md
+
+**Explanation.** The pipeline wires five components into one call. Notice
+`LinearRegression` fits on a *list of lists* `X` (one feature per row here), while
+the earlier single-feature version took a flat list — the pipeline defines the
+interface. Every stage can be swapped at construction.
+
+### F. Intermediate Example — a pipeline with feature steps
+
+## CELL: code
+
+class FeatureEngineer:
+    """Adds features using a composed feature pipeline (Section 8.4)."""
+
+    def __init__(self, steps):
+        self.steps = steps
+
+    def fit_transform(self, rows):
+        current = rows
+        for step in self.steps:
+            if hasattr(step, "fit"):
+                step.fit(current)
+            current = step.transform(current) if hasattr(step, "transform") else step.apply(current)
+        return current
+
+
+class RatioStep:
+    def __init__(self, numerator, denominator, name):
+        self.numerator = numerator
+        self.denominator = denominator
+        self.name = name
+
+    def transform(self, rows):
+        out = []
+        for row in rows:
+            row = dict(row)
+            # CSV values are strings; coerce before dividing
+            row[self.name] = float(row[self.numerator]) / max(float(row[self.denominator]), 1e-9)
+            out.append(row)
+        return out
+
+
+pipeline2 = MLPipeline(
+    loader=DataLoader(DATA_DIR),
+    cleaner=DataCleaner(required_columns=["sqft", "bedrooms", "price"],
+                        numeric_columns=["sqft", "bedrooms", "price"]),
+    feature_engineer=FeatureEngineer([
+        RatioStep("price", "sqft", "price_per_sqft"),
+        RatioStep("sqft", "bedrooms", "sqft_per_bedroom"),
+    ]),
+    model=LinearRegression(),
+    evaluator=ModelEvaluator([MAE(), R2()]),
+)
+results2 = pipeline2.run("house_prices.csv", "price", feature_columns=["price_per_sqft"])
+print(results2)
+
+## CELL: md
+
+**Explanation.** The same pipeline now runs with engineered features — only the
+injected feature engineer changed. Because steps are duck-typed (Notebook 03), the
+pipeline does not care whether a step is a `FeatureStep`, a strategy, or a plain
+callable. That is composition paying off.
+
+### G. Expert Example — pipeline as a first-class object with summary
+
+## CELL: code
+
+class MLPipeline:
+    """A self-documenting pipeline with a human-readable summary."""
+
+    def __init__(self, loader, cleaner, feature_engineer, model, evaluator, name="pipeline"):
+        self.loader = loader
+        self.cleaner = cleaner
+        self.feature_engineer = feature_engineer
+        self.model = model
+        self.evaluator = evaluator
+        self.name = name
+        self.last_results = {}
+
+    def run(self, filename, target, feature_columns) -> dict[str, float]:
+        dataset = self.loader.load_csv(filename)
+        rows = [dict(zip(dataset.column_names, r)) for r in dataset.rows]
+        rows = self.cleaner.clean(rows)
+        rows = self.feature_engineer.fit_transform(rows)
+        X = [[r[col] for col in feature_columns] for r in rows]
+        y = [float(r[target]) for r in rows]
+        self.model.fit(X, y)
+        self.last_results = self.evaluator.evaluate(self.model, X, y)
+        self.last_results["rows"] = len(rows)
+        return dict(self.last_results)
+
+    def summary(self) -> str:
+        """A one-line description of the last run."""
+        parts = [f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}"
+                 for k, v in self.last_results.items()]
+        return f"{self.name} [{', '.join(parts)}]"
+
+    def __repr__(self) -> str:
+        return f"MLPipeline(name={self.name!r}, model={self.model!r})"
+
+
+pipe = MLPipeline(
+    loader=DataLoader(DATA_DIR),
+    cleaner=DataCleaner(required_columns=["sqft", "price"], numeric_columns=["sqft", "price"]),
+    feature_engineer=SimpleFeatureEngineer(),
+    model=LinearRegression(),
+    evaluator=ModelEvaluator([MAE(), R2()]),
+    name="houses_v1",
+)
+pipe.run("house_prices.csv", "price", feature_columns=["sqft"])
+print(pipe)
+print(pipe.summary())
+
+## CELL: md
+
+**Explanation.** The pipeline now remembers its last run, summarises it, and reads
+like a component in a system. In Notebook 09 this exact design becomes the capstone
+— with train/test splitting and an experiment tracker attached.
+
+### I. Common Mistakes
+
+- ❌ Hard-coding stage classes inside the pipeline (defeats injection).
+- ❌ Mixing target and feature columns in `X`.
+- ❌ Forgetting to coerce types (`float(...)`) before fitting.
+- ❌ One giant `run()` — keep stages separate so each is testable.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Swap the pipeline's model for `MeanBaseline` and compare the `R2` results.
+
+**Challenge exercise**
+
+Add a `log_every(n)` flag to `MLPipeline.run` that prints the row count after each
+stage, and verify the pipeline prints clean stage logs.
+
+### K. Quick Review
+
+- Pipelines compose injected stages; each stage is swappable.
+- One `run()` call = the whole workflow.
+- Pipelines define interfaces (X as lists of lists, etc.).
+- Keep stages separate and testable.
+- A pipeline object can remember and summarise its last run.
+
+---
+
+## 8.8 `Experiment` and `ExperimentTracker`
+
+### A. Learning Objectives
+
+- Model experiments as objects (config + metrics + notes).
+- Track experiments with a repository-style tracker.
+
+### B. Theory
+
+Experiments are data: a config, a set of metrics, some notes. Model them with
+**dataclasses** (Notebook 05) and store them through a **tracker** that behaves
+like a repository (Notebook 06).
+
+### E. Beginner Example — the experiment value object
+
+## CELL: code
+
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Experiment:
+    """One model run: immutable config + mutable metrics/notes.
+
+    The config is a frozen dataclass (Notebook 05) so it can serve as a
+    dict key and can never be mutated mid-run.
+    """
+
+    experiment_id: str
+    config: dict[str, object] = field(default_factory=dict)
+    metrics: dict[str, float] = field(default_factory=dict)
+    notes: str = ""
+
+    def report(self) -> str:
+        metrics = ", ".join(f"{k}={v:.4f}" for k, v in self.metrics.items())
+        return f"{self.experiment_id}: {metrics}"
+
+
+exp = Experiment(
+    experiment_id="exp-001",
+    config={"model": "linear", "features": ["sqft"], "seed": 42},
+)
+exp.metrics["mae"] = 18_000.0
+exp.metrics["r2"] = 0.92
+print(exp.report())
+print(exp)
+
+## CELL: md
+
+**Explanation.** The dataclass gives `__init__`, `__repr__` and `__eq__` for free.
+An experiment is a value object — easy to compare, log, save and replay.
+
+### F. Intermediate Example — a tracking repository
+
+## CELL: code
+
+class ExperimentTracker:
+    """Stores experiments in memory (a repository, Notebook 06).
+
+    Swappable: an InMemoryTracker and a JsonTracker share this interface.
+    """
+
+    def __init__(self):
+        self._experiments: dict[str, Experiment] = {}
+
+    def start(self, experiment_id: str, config: dict) -> Experiment:
+        experiment = Experiment(experiment_id=experiment_id, config=config)
+        self._experiments[experiment_id] = experiment
+        return experiment
+
+    def log_metric(self, experiment: Experiment, name: str, value: float) -> None:
+        experiment.metrics[name] = value
+
+    def get(self, experiment_id: str) -> Experiment | None:
+        return self._experiments.get(experiment_id)
+
+    def all_ids(self) -> list[str]:
+        return sorted(self._experiments)
+
+    def summary_table(self) -> str:
+        """A simple text table of every experiment's metrics."""
+        header = f"{'id':<12} " + " ".join(f"{k:>10}" for k in ("mae", "r2"))
+        lines = [header]
+        for exp_id in self.all_ids():
+            exp = self._experiments[exp_id]
+            mae = exp.metrics.get("mae", float("nan"))
+            r2 = exp.metrics.get("r2", float("nan"))
+            lines.append(f"{exp_id:<12} {mae:>10,.0f} {r2:>10.3f}")
+        return "\n".join(lines)
+
+
+tracker = ExperimentTracker()
+for name, model_kind in [("baseline", "mean"), ("linear", "ols")]:
+    exp = tracker.start(name, {"model": model_kind, "seed": 42})
+    exp.metrics["mae"] = 25_000 if model_kind == "mean" else 18_000
+    exp.metrics["r2"] = 0.40 if model_kind == "mean" else 0.92
+print(tracker.summary_table())
+
+## CELL: md
+
+**Explanation.** The tracker is a repository for experiments: `start`, `log_metric`,
+`get`, and a comparison table. Comparing experiments becomes `tracker.summary_table()`
+instead of notebook archaeology.
+
+### G. Expert Example — tracker with JSON persistence
+
+## CELL: code
+
+import json
+import os
+
+
+class JsonExperimentTracker:
+    """A tracker that persists experiments to a JSON file."""
+
+    def __init__(self, path: str):
+        self.path = path
+        self._experiments: dict[str, Experiment] = {}
+        if os.path.exists(path):
+            self._load()
+
+    def start(self, experiment_id: str, config: dict) -> Experiment:
+        experiment = Experiment(experiment_id=experiment_id, config=config)
+        self._experiments[experiment_id] = experiment
+        self._save()
+        return experiment
+
+    def log_metric(self, experiment: Experiment, name: str, value: float) -> None:
+        experiment.metrics[name] = value
+        self._save()
+
+    def get(self, experiment_id: str) -> Experiment | None:
+        return self._experiments.get(experiment_id)
+
+    def _save(self) -> None:
+        payload = {
+            exp_id: {"config": exp.config, "metrics": exp.metrics, "notes": exp.notes}
+            for exp_id, exp in self._experiments.items()
+        }
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+
+    def _load(self) -> None:
+        with open(self.path, encoding="utf-8") as f:
+            payload = json.load(f)
+        for exp_id, data in payload.items():
+            self._experiments[exp_id] = Experiment(
+                experiment_id=exp_id,
+                config=data.get("config", {}),
+                metrics=data.get("metrics", {}),
+                notes=data.get("notes", ""),
+            )
+
+
+import tempfile
+tracker_path = os.path.join(tempfile.mkdtemp(prefix="experiments_"), "experiments.json")
+tracker = JsonExperimentTracker(tracker_path)
+exp = tracker.start("exp-json", {"model": "linear"})
+tracker.log_metric(exp, "mae", 17_500.0)
+
+# A NEW tracker object reads the same file -> persistence proven
+tracker2 = JsonExperimentTracker(tracker_path)
+loaded = tracker2.get("exp-json")
+print("Loaded from disk:", loaded.report())
+
+## CELL: md
+
+**Explanation.** The JSON tracker persists every change immediately. A second
+tracker (or a later notebook session) reads the same experiments back. The
+repository pattern (Notebook 06) made this swap trivial — the domain code
+(`Experiment`, metrics) never changed.
+
+### I. Common Mistakes
+
+- ❌ Using mutable dicts for configs that must stay stable (use frozen dataclasses).
+- ❌ Forgetting to save after mutations in a file-backed tracker.
+- ❌ Comparing experiments by eyeballing logs — use a summary table.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Log three experiments (different configs) into a tracker and print the summary table.
+
+**Challenge exercise**
+
+Extend `JsonExperimentTracker` with `delete(experiment_id)` and `count()`; test both.
+
+### K. Quick Review
+
+- Experiments are value objects (dataclasses): config + metrics + notes.
+- Trackers are repositories: start, log, get, compare.
+- Persistence (JSON) swaps in without touching domain code.
+- Frozen configs keep experiments reproducible.
+- Summary tables turn logs into decisions.
+
+---
+
+## 8.9 `DataVisualizer` (lightweight, text-based)
+
+### A. Learning Objectives
+
+- Build a small visualizer class without external plotting libraries.
+- Separate *visualization* from *analysis* (SRP).
+
+### B. Theory
+
+Plotting is a responsibility — keep it in its own class. This course avoids
+external dependencies, so the visualizer renders text charts (histograms and
+scatter-style lines). In a real project the same class would wrap matplotlib.
+
+### E. Beginner Example — a text histogram
+
+## CELL: code
+
+class DataVisualizer:
+    """Text-based charts -- no external dependencies needed."""
+
+    @staticmethod
+    def histogram(values, bins=8, width=30):
+        """Print an ASCII histogram of a numeric column."""
+        lo, hi = min(values), max(values)
+        if lo == hi:
+            print(f"all values equal ({lo})")
+            return
+        bucket_width = (hi - lo) / bins
+        buckets = [0] * bins
+        for value in values:
+            index = min(int((value - lo) / bucket_width), bins - 1)
+            buckets[index] += 1
+        maximum = max(buckets)
+        print(f"{'range':<16}{'count':>6}  bars")
+        for i, count in enumerate(buckets):
+            start = lo + i * bucket_width
+            end = start + bucket_width
+            bar = "#" * round(count / maximum * width) if maximum else ""
+            print(f"[{start:8.1f}-{end:8.1f}] {count:6d}  {bar}")
+        return buckets
+
+
+visualizer = DataVisualizer()
+print("GPA distribution of students:")
+visualizer.histogram([float(r["gpa"]) for r in student_rows])
+
+## CELL: md
+
+**Explanation.** `histogram` buckets the values and draws bars with `#`. It is pure
+visualization — the analysis (`gpa` column) stays in the Dataset class. Students
+can read distributions at a glance without any plotting install.
+
+### F. Intermediate Example — scatter-style comparison
+
+## CELL: code
+
+class DataVisualizer:
+    """Text charts for quick exploration."""
+
+    @staticmethod
+    def histogram(values, bins=8, width=30):
+        lo, hi = min(values), max(values)
+        if lo == hi:
+            print(f"all values equal ({lo})")
+            return
+        bucket_width = (hi - lo) / bins
+        buckets = [0] * bins
+        for value in values:
+            index = min(int((value - lo) / bucket_width), bins - 1)
+            buckets[index] += 1
+        maximum = max(buckets)
+        for i, count in enumerate(buckets):
+            start = lo + i * bucket_width
+            bar = "#" * round(count / maximum * width) if maximum else ""
+            print(f"[{start:8.1f} | {count:5d}] {bar}")
+
+    @staticmethod
+    def trend(x_values, y_values, width=40, height=10):
+        """A tiny scatter/line chart mapping x -> y (like a price curve)."""
+        lo_x, hi_x = min(x_values), max(x_values)
+        lo_y, hi_y = min(y_values), max(y_values)
+        grid = [[" "] * width for _ in range(height)]
+        for x, y in zip(x_values, y_values):
+            col = round((x - lo_x) / (hi_x - lo_x) * (width - 1))
+            row = height - 1 - round((y - lo_y) / (hi_y - lo_y) * (height - 1))
+            grid[row][col] = "*"
+        for row in grid:
+            print("".join(row))
+        print(f"x: {lo_x}..{hi_x}  y: {lo_y:.0f}..{hi_y:.0f}")
+
+
+visualizer = DataVisualizer()
+print("House price vs sqft (trend):")
+visualizer.trend(sqft, price)
+
+## CELL: md
+
+**Explanation.** The `trend` chart maps x (sqft) to y (price) on a character grid.
+This is a crude scatter plot — enough to see the upward relationship before any
+modelling. In production the same class would delegate to matplotlib; the *class*
+boundary stays identical.
+
+### G. Expert Example — visualizer composed into a report
+
+## CELL: code
+
+class DataVisualizer:
+    """Charts plus a tiny report builder (visualization responsibility)."""
+
+    @staticmethod
+    def histogram(values, bins=8, width=30):
+        lo, hi = min(values), max(values)
+        if lo == hi:
+            return [("all equal", len(values))]
+        bucket_width = (hi - lo) / bins
+        buckets = [0] * bins
+        for value in values:
+            index = min(int((value - lo) / bucket_width), bins - 1)
+            buckets[index] += 1
+        maximum = max(buckets)
+        rows = []
+        for i, count in enumerate(buckets):
+            start = lo + i * bucket_width
+            rows.append((f"[{start:7.1f}-{start + bucket_width:7.1f}]", count,
+                         "#" * round(count / maximum * width)))
+        return rows
+
+    @staticmethod
+    def render_histogram(values, bins=8, width=30) -> str:
+        """Return the histogram as a string (for logs, files, reports)."""
+        lines = [f"{r[0]:<20}{r[1]:>5}  {r[2]}" for r in
+                 DataVisualizer.histogram(values, bins, width)]
+        return "\n".join(lines)
+
+
+print(DataVisualizer.render_histogram([float(r["hours_studied"]) for r in student_rows]))
+
+## CELL: md
+
+**Explanation.** The expert version *returns strings* instead of printing — so the
+same visualizer feeds notebooks, log files and reports. Small design choice,
+big reusability win: visualization logic stays in one class, analysis stays in
+the other (SRP).
+
+### I. Common Mistakes
+
+- ❌ Mixing plotting code into dataset or model classes.
+- ❌ Hard-coding print statements when a string return would be reusable.
+- ❌ Building charts that crash on edge cases (all values equal, empty data).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Add a `bar_chart(labels, values)` method to `DataVisualizer` printing labelled
+bars (e.g. average price per bedroom count).
+
+**Challenge exercise**
+
+Add `render_trend(x, y) -> str` returning a trend chart string instead of printing,
+and reuse it to write a small report file.
+
+### K. Quick Review
+
+- Visualization is a separate responsibility — its own class.
+- Text charts work without external libraries.
+- Returning strings beats printing for reuse.
+- Guard edge cases (empty, constant data).
+- The class boundary survives upgrading to matplotlib.
+
+---
+
+## 8.10 End-to-End Mini Workflow
+
+### A. Learning Objectives
+
+- Wire every component from this notebook into one reproducible run.
+
+### B. The workflow
+
+1. Load `house_prices.csv` with `DataLoader`.
+2. Clean it with `DataCleaner`.
+3. Engineer a feature with a feature step.
+4. Fit two models: `LinearRegression` and `MeanBaseline`.
+5. Evaluate both on a held-out split with `HoldoutEvaluator`.
+6. Track both experiments and print a comparison.
+
+## CELL: code
+
+import random
+
+# 1 + 2: load and clean
+cleaner = DataCleaner(
+    required_columns=["sqft", "price"],
+    numeric_columns=["sqft", "price"],
+)
+houses = loader.load_csv("house_prices.csv")
+rows = [dict(zip(houses.column_names, r)) for r in houses.rows]
+rows = cleaner.clean(rows)
+print(f"step 1-2: loaded and cleaned -> {len(rows)} rows")
+
+# 3: engineer a feature (fit on train only)
+rng = random.Random(7)
+rng.shuffle(rows)
+train_rows, test_rows = rows[:14], rows[14:]
+
+feature_step = RatioStep("price", "sqft", "price_per_sqft")
+train_rows = feature_step.transform(train_rows)   # transform returns NEW rows
+test_rows = feature_step.transform(test_rows)     # same transform, no re-fit
+
+# 4 + 5: fit two models on train, evaluate on test
+def features_of(rows):
+    return [[r["price_per_sqft"]] for r in rows]
+
+evaluator = ModelEvaluator([MAE(), R2()])
+comparison = {}
+for name, model in [("linear", LinearRegression()), ("baseline", MeanBaseline())]:
+    X_train, y_train = features_of(train_rows), [float(r["price"]) for r in train_rows]
+    X_test, y_test = features_of(test_rows), [float(r["price"]) for r in test_rows]
+    model.fit(X_train, y_train)
+    comparison[name] = evaluator.evaluate(model, X_test, y_test)
+
+print(f"step 4-5: evaluated on {len(test_rows)} held-out rows")
+for name, metrics in comparison.items():
+    print(f"  {name:<8} MAE={metrics['MAE']:>12,.0f}  R2={metrics['R2']:.3f}")
+
+# 6: track the experiments
+tracker = ExperimentTracker()
+for name, metrics in comparison.items():
+    exp = tracker.start(f"workflow-{name}", {"model": name, "seed": 7})
+    exp.metrics.update(metrics)
+print("\nExperiment comparison:")
+print(tracker.summary_table())
+
+## CELL: md
+
+**Explanation.** Six concepts from this notebook working together: loader, cleaner,
+feature step, model hierarchy, polymorphic evaluator, and experiment tracker. The
+same script structure — minus the classes — would be dozens of tangled cells.
+Every class here is individually testable and swappable.
+
+### I. Common Mistakes
+
+- ❌ Fitting feature steps on the full dataset (leaks test info).
+- ❌ Comparing models without a held-out split.
+- ❌ Forgetting to store experiment results in a tracker.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Re-run the workflow with `test_rows = rows[:6]` and `train_rows = rows[6:]` and
+observe how the metrics change.
+
+**Challenge exercise**
+
+Add a third model (`MedianBaseline`) to the comparison loop and re-run. Which
+baseline performs best on MAE?
+
+### K. Quick Review
+
+- Fit feature steps and models on train only.
+- Evaluate every model on the same held-out split.
+- Track results so comparisons are reproducible.
+- Components compose; the workflow is just wiring.
+- Small classes → short, readable end-to-end scripts.
+
+---
+
+## 🏁 End of Notebook 08 — Summary & Exercise Solutions
+
+### What you learned
+
+- `Dataset` / `DataLoader` for data access.
+- `DataCleaner` / `DataPreprocessor` / `FeatureEngineer` for transformation.
+- `Model` hierarchy with regression and classification families.
+- `ModelEvaluator` with strategy metrics and honest hold-out scoring.
+- `MLPipeline` composition and `ExperimentTracker` bookkeeping.
+- Why OOP keeps DS code organised, reusable and maintainable.
+
+### Solutions to exercises
+
+> Try the exercises first! Solutions are here only for checking.
+
+**8.2 — Beginner: inspect house prices**
+
+## CELL: code
+
+houses = loader.load_csv("house_prices.csv")
+print("Shape:", houses.shape())
+prices = houses.column_float("price")
+print("Mean price:", f"{sum(prices) / len(prices):,.0f}")
+
+## CELL: md
+
+**8.2 — Challenge: filter_rows**
+
+## CELL: code
+
+class Dataset:
+    def __init__(self, column_names, rows):
+        self.column_names = list(column_names)
+        self.rows = [list(row) for row in rows]
+
+    def filter_rows(self, predicate):
+        """Return a NEW Dataset with rows matching `predicate`."""
+        return Dataset(
+            self.column_names,
+            [row for row in self.rows if predicate(dict(zip(self.column_names, row)))],
+        )
+
+    def __repr__(self):
+        return f"Dataset(columns={self.column_names!r}, rows={len(self.rows)})"
+
+
+students = loader.load_csv("sample_students.csv")
+top = students.filter_rows(lambda r: float(r["gpa"]) >= 3.5)
+print(top)   # 5 students
+
+## CELL: md
+
+**8.3 — Beginner: drop_outliers rule**
+
+## CELL: code
+
+import statistics
+
+class OutlierCleaner:
+    def __init__(self, required_columns):
+        self.required_columns = list(required_columns)
+
+    def drop_outliers(self, rows, column, factor=3):
+        """Remove rows whose value is > factor stds from the mean."""
+        values = [float(r[column]) for r in rows if r.get(column) not in (None, "")]
+        if len(values) < 2:
+            return rows
+        mean = sum(values) / len(values)
+        std = statistics.stdev(values)
+        return [r for r in rows
+                if abs(float(r[column]) - mean) <= factor * std]
+
+    def clean(self, rows):
+        rows = [dict(r) for r in rows]
+        return self.drop_outliers(rows, "gpa")
+
+
+demo_rows = [{"gpa": "3.8"}, {"gpa": "3.2"}, {"gpa": "0.1"}]   # 0.1 is an outlier
+print(OutlierCleaner(["gpa"]).clean(demo_rows))
+
+## CELL: md
+
+**8.3 — Challenge: preprocessor steps for students**
+
+## CELL: code
+
+class DropMissing:
+    def __init__(self, columns):
+        self.columns = columns
+
+    def apply(self, rows):
+        return [r for r in rows if all(r.get(c) not in (None, "") for c in self.columns)]
+
+
+class CoerceFloat:
+    def __init__(self, columns):
+        self.columns = columns
+
+    def apply(self, rows):
+        kept = []
+        for row in rows:
+            try:
+                for col in self.columns:
+                    row[col] = float(row[col])
+                kept.append(row)
+            except (TypeError, ValueError):
+                continue
+        return kept
+
+
+class DataPreprocessor:
+    def __init__(self, steps):
+        self.steps = steps
+
+    def preprocess(self, rows):
+        current = [dict(r) for r in rows]
+        for step in self.steps:
+            current = step.apply(current)
+        return current
+
+
+student_dicts = [dict(zip(students.column_names, r)) for r in students.rows]
+pre = DataPreprocessor([DropMissing(["gpa"]), CoerceFloat(["gpa", "age"])])
+cleaned_rows = pre.preprocess(student_dicts)
+print(len(cleaned_rows), "rows | first gpa:", cleaned_rows[0]["gpa"])
+
+## CELL: md
+
+**8.4 — Beginner: SquaredFeature step**
+
+## CELL: code
+
+class SquaredFeature:
+    """A feature step compatible with FeaturePipeline (needs fit + transform)."""
+
+    def __init__(self, column):
+        self.column = column
+
+    def fit(self, rows):
+        return self
+
+    def transform(self, rows):
+        out = []
+        for row in rows:
+            row = dict(row)
+            row[f"{self.column}_squared"] = float(row[self.column]) ** 2
+            out.append(row)
+        return out
+
+
+feature_pipeline.steps.append(SquaredFeature("sqft"))
+result = feature_pipeline.fit_transform(house_dicts)
+print("sqft_squared" in result[0], "| sample:", result[0]["sqft_squared"])
+
+## CELL: md
+
+**8.4 — Challenge: StandardScaler fit/transform split**
+
+## CELL: code
+
+class StandardScaler:
+    def __init__(self, column):
+        self.column = column
+
+    def fit(self, rows):
+        values = [float(r[self.column]) for r in rows]
+        self.mean = sum(values) / len(values)
+        import statistics
+        self.std = statistics.stdev(values) if len(values) > 1 else 1.0
+        return self
+
+    def transform(self, rows):
+        out = []
+        for row in rows:
+            row = dict(row)
+            row[self.column] = (float(row[self.column]) - self.mean) / self.std
+            out.append(row)
+        return out
+
+
+scaler = StandardScaler("sqft")
+train_std = scaler.fit(house_dicts[:10]).transform(house_dicts[:10])
+test_std = scaler.transform(house_dicts[10:])
+print("train z-scores:", [round(r["sqft"], 2) for r in train_std[:3]])
+print("test z-scores :", [round(r["sqft"], 2) for r in test_std[:3]])
+
+## CELL: md
+
+**8.5 — Beginner: MedianBaseline**
+
+## CELL: code
+
+class MedianBaseline(RegressionModel):
+    def __init__(self):
+        super().__init__("median_baseline")
+        self.median = None
+
+    def fit(self, X, y):
+        ordered = sorted(y)
+        n = len(ordered)
+        mid = n // 2
+        self.median = ordered[mid] if n % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+        return self
+
+    def predict(self, X):
+        return [self.median for _ in X]
+
+
+print(MedianBaseline().fit([1, 2, 3], [5, 2, 9]).predict([1, 2]))
+
+## CELL: md
+
+**8.5 — Challenge: SimpleLogistic**
+
+## CELL: code
+
+class SimpleLogistic(ClassificationModel):
+    """Classifies by the sign of (x - boundary) where boundary is learned."""
+
+    def __init__(self):
+        super().__init__("simple_logistic")
+        self.boundary = 0.0
+
+    def fit(self, X, y):
+        pos = [x for x, label in zip(X, y) if label == 1]
+        neg = [x for x, label in zip(X, y) if label == 0]
+        if not pos or not neg:
+            raise ValueError("need both classes to fit")
+        self.boundary = (sum(pos) / len(pos) + sum(neg) / len(neg)) / 2
+        return self
+
+    def predict(self, X):
+        return [1 if x > self.boundary else 0 for x in X]
+
+
+clf = SimpleLogistic().fit([0.1, 0.2, 0.9, 0.8], [0, 0, 1, 1])
+print(clf.predict([0.05, 0.5, 0.95]))   # [0, 0, 1]
+
+## CELL: md
+
+**8.6 — Beginner: MaxError metric**
+
+## CELL: code
+
+class MaxError(Metric):
+    def __init__(self):
+        super().__init__("MaxError")
+
+    def compute(self, y_true, y_pred):
+        return max(abs(a - b) for a, b in zip(y_true, y_pred))
+
+
+evaluator = ModelEvaluator([MAE(), RMSE(), R2(), MaxError()])
+print(evaluator.evaluate(MeanBaseline().fit([1, 2, 3], [2, 4, 6]), [1, 2, 3], [2, 5, 6]))
+
+## CELL: md
+
+**8.6 — Challenge: KFoldEvaluator**
+
+## CELL: code
+
+class KFoldEvaluator:
+    """Simple 3-fold evaluation: average a metric across folds."""
+
+    def __init__(self, folds=3, metric=None, seed=1):
+        self.folds = folds
+        self.metric = metric or MAE()
+        self.seed = seed
+
+    def evaluate(self, model, X, y):
+        import random
+        pairs = list(zip(X, y))
+        rng = random.Random(self.seed)
+        rng.shuffle(pairs)
+        fold_size = len(pairs) // self.folds
+        scores = []
+        for i in range(self.folds):
+            test = pairs[i * fold_size:(i + 1) * fold_size]
+            train = pairs[:i * fold_size] + pairs[(i + 1) * fold_size:]
+            X_train = [p[0] for p in train]
+            y_train = [p[1] for p in train]
+            X_test = [p[0] for p in test]
+            y_test = [p[1] for p in test]
+            model.fit(X_train, y_train)
+            scores.append(self.metric.compute(y_test, model.predict(X_test)))
+        return sum(scores) / len(scores)
+
+
+X = [1, 2, 3, 4, 5, 6]
+y = [2, 4, 6, 8, 10, 12]
+print("3-fold MAE (linear):", KFoldEvaluator().evaluate(LinearRegression(), X, y))
+
+## CELL: md
+
+**8.7 — Beginner: swap to MeanBaseline**
+
+## CELL: code
+
+pipeline_baseline = MLPipeline(
+    loader=DataLoader(DATA_DIR),
+    cleaner=DataCleaner(required_columns=["sqft", "price"], numeric_columns=["sqft", "price"]),
+    feature_engineer=SimpleFeatureEngineer(),
+    model=MeanBaseline(),
+    evaluator=ModelEvaluator([MAE(), R2()]),
+)
+print(pipeline_baseline.run("house_prices.csv", "price", feature_columns=["sqft"]))
+
+## CELL: md
+
+**8.7 — Challenge: staged logging**
+
+## CELL: code
+
+class MLPipeline:
+    def __init__(self, loader, cleaner, feature_engineer, model, evaluator, log_every=False):
+        self.loader = loader
+        self.cleaner = cleaner
+        self.feature_engineer = feature_engineer
+        self.model = model
+        self.evaluator = evaluator
+        self.log_every = log_every
+
+    def run(self, filename, target, feature_columns):
+        dataset = self.loader.load_csv(filename)
+        rows = [dict(zip(dataset.column_names, r)) for r in dataset.rows]
+        if self.log_every:
+            print(f"loaded: {len(rows)} rows")
+        rows = self.cleaner.clean(rows)
+        if self.log_every:
+            print(f"cleaned: {len(rows)} rows")
+        rows = self.feature_engineer.fit_transform(rows)
+        if self.log_every:
+            print(f"features: {len(rows)} rows")
+        X = [[r[col] for col in feature_columns] for r in rows]
+        y = [float(r[target]) for r in rows]
+        self.model.fit(X, y)
+        return self.evaluator.evaluate(self.model, X, y)
+
+
+pipe = MLPipeline(
+    loader=DataLoader(DATA_DIR),
+    cleaner=DataCleaner(required_columns=["sqft", "price"], numeric_columns=["sqft", "price"]),
+    feature_engineer=SimpleFeatureEngineer(),
+    model=LinearRegression(),
+    evaluator=ModelEvaluator([MAE(), R2()]),
+    log_every=True,
+)
+print(pipe.run("house_prices.csv", "price", feature_columns=["sqft"]))
+
+## CELL: md
+
+**8.8 — Beginner: log three experiments**
+
+## CELL: code
+
+tracker = ExperimentTracker()
+for i in range(3):
+    exp = tracker.start(f"exp-{i}", {"model": f"m{i}", "seed": 1})
+    exp.metrics["mae"] = 100.0 + i * 10
+    exp.metrics["r2"] = 0.9 - i * 0.05
+print(tracker.summary_table())
+
+## CELL: md
+
+**8.8 — Challenge: delete and count**
+
+## CELL: code
+
+class ExperimentTracker:
+    def __init__(self):
+        self._experiments = {}
+
+    def start(self, experiment_id, config):
+        exp = Experiment(experiment_id=experiment_id, config=config)
+        self._experiments[experiment_id] = exp
+        return exp
+
+    def log_metric(self, experiment, name, value):
+        experiment.metrics[name] = value
+
+    def get(self, experiment_id):
+        return self._experiments.get(experiment_id)
+
+    def delete(self, experiment_id):
+        self._experiments.pop(experiment_id, None)
+
+    def count(self):
+        return len(self._experiments)
+
+
+t = ExperimentTracker()
+t.start("a", {}).metrics["mae"] = 1.0
+t.start("b", {}).metrics["mae"] = 2.0
+print("count:", t.count())      # 2
+t.delete("a")
+print("count after delete:", t.count())   # 1
+
+## CELL: md
+
+**8.9 — Beginner: bar_chart**
+
+## CELL: code
+
+class DataVisualizer:
+    @staticmethod
+    def bar_chart(labels, values, width=30):
+        maximum = max(values)
+        for label, value in zip(labels, values):
+            bar = "#" * round(value / maximum * width)
+            print(f"{label:<12} {value:>8.0f}  {bar}")
+
+
+# Average price per bedroom count
+avg_by_bedrooms = {}
+for row in house_dicts:
+    bedrooms = row["bedrooms"]
+    avg_by_bedrooms.setdefault(bedrooms, []).append(float(row["price"]))
+labels = sorted(avg_by_bedrooms)
+values = [sum(avg_by_bedrooms[k]) / len(avg_by_bedrooms[k]) for k in labels]
+DataVisualizer.bar_chart(labels, values)
+
+## CELL: md
+
+**8.9 — Challenge: render_trend string**
+
+## CELL: code
+
+class DataVisualizer:
+    @staticmethod
+    def render_trend(x_values, y_values, width=40, height=10):
+        lo_x, hi_x = min(x_values), max(x_values)
+        lo_y, hi_y = min(y_values), max(y_values)
+        grid = [[" "] * width for _ in range(height)]
+        for x, y in zip(x_values, y_values):
+            col = round((x - lo_x) / (hi_x - lo_x) * (width - 1))
+            row = height - 1 - round((y - lo_y) / (hi_y - lo_y) * (height - 1))
+            grid[row][col] = "*"
+        lines = ["".join(row) for row in grid]
+        lines.append(f"x: {lo_x}..{hi_x}  y: {lo_y:.0f}..{hi_y:.0f}")
+        return "\n".join(lines)
+
+
+chart = DataVisualizer.render_trend(sqft, price)
+print(chart[:100] + "...")   # reusable as a string
+
+## CELL: md
+
+**8.10 — Beginner: reversed split**
+
+## CELL: code
+
+train_rows, test_rows = rows[:6], rows[6:]
+feature_step2 = RatioStep("price", "sqft", "price_per_sqft")
+train_rows = feature_step2.transform(train_rows)   # capture returned rows
+test_rows = feature_step2.transform(test_rows)
+
+for name, model in [("linear", LinearRegression()), ("baseline", MeanBaseline())]:
+    X_train = [[r["price_per_sqft"]] for r in train_rows]
+    y_train = [float(r["price"]) for r in train_rows]
+    X_test = [[r["price_per_sqft"]] for r in test_rows]
+    y_test = [float(r["price"]) for r in test_rows]
+    model.fit(X_train, y_train)
+    print(name, evaluator.evaluate(model, X_test, y_test))
+
+## CELL: md
+
+**8.10 — Challenge: add MedianBaseline**
+
+## CELL: code
+
+for name, model in [("median", MedianBaseline()), ("mean", MeanBaseline())]:
+    X_train = [[r["price_per_sqft"]] for r in train_rows]
+    y_train = [float(r["price"]) for r in train_rows]
+    X_test = [[r["price_per_sqft"]] for r in test_rows]
+    y_test = [float(r["price"]) for r in test_rows]
+    model.fit(X_train, y_train)
+    metrics = evaluator.evaluate(model, X_test, y_test)
+    print(f"{name:<8} MAE={metrics['MAE']:,.0f} R2={metrics['R2']:.3f}")
+
+## CELL: md
+
+---
+
+### ▶️ Next notebook
+
+Continue with **[09 — Capstone Mini-Project](09_OOP_Mini_Project.ipynb)**: build a complete
+object-oriented machine-learning pipeline step by step.
+
+Back to the [course README](../README.md).

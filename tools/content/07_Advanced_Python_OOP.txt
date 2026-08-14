@@ -1,0 +1,3016 @@
+## CELL: md
+
+# Advanced Python OOP
+### Object-Oriented Programming in Python · Notebook 07
+
+[← 06 · SOLID & Design Patterns](06_SOLID_and_Design_Patterns.ipynb) · [08 · OOP for Data Science →](08_OOP_for_Data_Science.ipynb) · [Course README](../README.md)
+
+> Prerequisite: Notebooks 01–06. This notebook mixes OOP with the Python language
+> features professional code uses daily.
+
+---
+
+### Learning outcomes for this notebook
+
+After this notebook you will be able to:
+
+- Design exceptions inside classes and define your own exception hierarchy.
+- Make classes iterable, and implement generators *inside* classes.
+- Write context managers with `__enter__` / `__exit__`.
+- Build callable objects with `__call__`.
+- Organise classes into modules and packages.
+- Test classes with `unittest` and document them with proper docstrings.
+- Apply clean-code habits and avoid the classic OOP mistakes.
+- Reason about performance and maintainability trade-offs.
+
+---
+
+## Module 7 · Advanced Python OOP
+
+## 7.1 Exception Handling in Classes
+
+### A. Learning Objectives
+
+- Raise exceptions from class methods with useful messages.
+- Catch and wrap exceptions at the right layer.
+- Keep objects consistent even when methods fail.
+
+### B. Theory
+
+Classes and exceptions are natural partners:
+
+1. **Raise** — methods raise when a contract is violated (bad input, missing state).
+2. **Wrap** — lower-level errors (file not found, network) are caught and re-raised
+   with domain context.
+3. **Rollback** — when a multi-step method fails partway, restore a consistent state.
+
+### E. Beginner Example — raising with a good message
+
+## CELL: code
+
+class Student:
+    def __init__(self, name, gpa=0.0):
+        if not name.strip():
+            raise ValueError("name must not be empty")
+        if not 0.0 <= gpa <= 4.0:
+            raise ValueError(f"gpa must be 0.0-4.0, got {gpa}")
+        self.name = name
+        self.gpa = gpa
+
+    def set_gpa(self, value):
+        if not 0.0 <= value <= 4.0:
+            raise ValueError(f"gpa must be 0.0-4.0, got {value}")
+        self.gpa = value
+
+
+try:
+    Student("", 3.0)
+except ValueError as error:
+    print("Rejected:", error)
+
+s = Student("Ayesha", 3.0)
+try:
+    s.set_gpa(9.0)
+except ValueError as error:
+    print("Rejected:", error)
+
+## CELL: md
+
+**Explanation.** The class states its rules by raising `ValueError` with a message
+that includes the offending value — the error tells you *what* was wrong and *what
+was received*. Callers can catch precisely what they expect.
+
+### F. Intermediate Example — wrapping low-level errors
+
+## CELL: code
+
+class DataFileError(Exception):
+    """Raised when a data file cannot be loaded properly."""
+
+
+class CsvDataLoader:
+    """A loader that wraps file errors with domain context."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def load(self):
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                rows = [line.strip().split(",") for line in f if line.strip()]
+        except OSError as error:
+            raise DataFileError(f"cannot read {self.path!r}: {error}") from error
+        if not rows:
+            raise DataFileError(f"no data rows in {self.path!r}")
+        return rows
+
+
+loader = CsvDataLoader("_missing_file.csv")
+try:
+    loader.load()
+except DataFileError as error:
+    print("Domain error:", error)
+    print("Original cause:", type(error.__cause__).__name__)
+
+## CELL: md
+
+**Explanation.** The low-level `OSError` (missing file) is *wrapped* into a
+`DataFileError` with domain meaning, preserving the original via `from error`.
+Callers catch one domain exception instead of guessing at OS errors. The
+`__cause__` chain keeps the debugging trail intact.
+
+### G. Expert Example — state rollback on failure
+
+## CELL: code
+
+class Transaction:
+    """A transaction that restores its balance if an operation fails partway."""
+
+    def __init__(self, owner: str, balance: float = 0.0) -> None:
+        self.owner = owner
+        self.balance = balance
+
+    def transfer_to(self, other: "Transaction", amount: float) -> str:
+        """Move `amount` from this account to `other`, atomically.
+
+        If anything fails, both balances are rolled back to their start.
+        """
+        if amount <= 0:
+            raise ValueError("transfer amount must be positive")
+        start_self, start_other = self.balance, other.balance
+        try:
+            if amount > self.balance:
+                raise ValueError("insufficient funds")
+            self.balance -= amount
+            other.balance += amount
+        except Exception:
+            # Roll back to a consistent state before re-raising.
+            self.balance = start_self
+            other.balance = start_other
+            raise
+        return f"transferred {amount} to {other.owner}"
+
+
+alice = Transaction("Alice", 100.0)
+bob = Transaction("Bob", 50.0)
+
+print(alice.transfer_to(bob, 30.0))
+print("Alice:", alice.balance, "Bob:", bob.balance)   # 70 / 80
+
+try:
+    alice.transfer_to(bob, 500.0)
+except ValueError as error:
+    print("Failed:", error)
+    print("Balances rolled back -> Alice:", alice.balance, "Bob:", bob.balance)
+
+## CELL: md
+
+**Explanation.** The `try/except/raise` pattern rolls both balances back if the
+second debit/credit fails partway. Real payment and DB code uses exactly this
+"transaction with rollback" shape. Note the `except Exception ... raise` re-raises
+after restoring state.
+
+### I. Common Mistakes
+
+- ❌ Swallowing exceptions with a bare `except: pass` — you lose the failure.
+- ❌ Raising generic `Exception` — use specific built-ins or custom classes.
+- ❌ Leaving an object half-mutated after a failure.
+- ❌ Catching too narrowly (missing the real exception type).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `BankAccount` whose `withdraw` raises `ValueError` with a clear message on
+insufficient funds. Catch it at the call site and print a friendly message.
+
+**Challenge exercise**
+
+Create a `Warehouse` class (items dict) with `ship(item, quantity)` that validates
+the item exists and stock is sufficient, raising specific errors, and rolls back
+stock changes if the shipping step fails.
+
+### K. Quick Review
+
+- Raise with messages that include the offending value.
+- Wrap low-level errors into domain errors (`from error`).
+- Roll back state when a method fails partway.
+- Never swallow exceptions silently.
+- Catch precisely; let the right layer handle it.
+
+---
+
+## 7.2 Custom Exceptions
+
+### A. Learning Objectives
+
+- Define your own exception classes.
+- Build a small exception hierarchy for a domain.
+
+### B. Theory
+
+Custom exceptions let callers distinguish *your* failures from generic ones:
+
+```python
+class ModelError(Exception): ...
+
+class NotFittedError(ModelError): ...
+class InvalidDataError(ModelError): ...
+```
+
+Hierarchy design rule: derive from `Exception` (never `BaseException`), and make
+the hierarchy reflect how callers will catch it. Catch the base to handle the
+whole family, or a leaf for one specific case.
+
+### E. Beginner Example
+
+## CELL: code
+
+class ModelError(Exception):
+    """Base error for everything model-related."""
+
+
+class NotFittedError(ModelError):
+    """Raised when predict() is called before fit()."""
+
+
+class InvalidDataError(ModelError):
+    """Raised when input data violates the model's expectations."""
+
+
+class SimpleModel:
+    def __init__(self):
+        self.fitted = False
+
+    def fit(self, X, y):
+        if len(X) != len(y):
+            raise InvalidDataError("X and y must have equal length")
+        self.mean = sum(y) / len(y)
+        self.fitted = True
+
+    def predict(self, X):
+        if not self.fitted:
+            raise NotFittedError("call fit() before predict()")
+        return [self.mean for _ in X]
+
+
+model = SimpleModel()
+try:
+    model.predict([1, 2, 3])
+except ModelError as error:        # catch the whole family
+    print("Caught as ModelError:", error)
+
+model.fit([1, 2], [3, 4])
+try:
+    model.fit([1], [1, 2])
+except InvalidDataError as error:  # or catch the leaf
+    print("Caught as InvalidDataError:", error)
+
+## CELL: md
+
+**Explanation.** `NotFittedError` and `InvalidDataError` share the `ModelError`
+base. Callers can catch the base for "anything model-related" or a leaf for one
+specific situation. The class names read as sentences: *not fitted*, *invalid data*.
+
+### F. Intermediate Example — exceptions carrying data
+
+## CELL: code
+
+class DataQualityError(Exception):
+    """Raised when a dataset fails a quality check.
+
+    Carries extra structured information for the caller.
+    """
+
+    def __init__(self, message, column=None, offending_rows=None):
+        super().__init__(message)
+        self.column = column
+        self.offending_rows = offending_rows or []
+
+
+class QualityChecker:
+    """Checks a dataset and raises a rich error on failure."""
+
+    def __init__(self, required_columns):
+        self.required_columns = required_columns
+
+    def check(self, rows):
+        if not rows:
+            raise DataQualityError("dataset is empty")
+        missing = [c for c in self.required_columns if c not in rows[0]]
+        if missing:
+            raise DataQualityError(
+                f"missing columns {missing}",
+                column=missing,
+            )
+        bad_rows = [i for i, r in enumerate(rows)
+                    if any(r[c] is None or r[c] == "" for c in self.required_columns)]
+        if bad_rows:
+            raise DataQualityError(
+                f"{len(bad_rows)} rows have missing values",
+                offending_rows=bad_rows,
+            )
+        return True
+
+
+checker = QualityChecker(["x", "y"])
+try:
+    checker.check([{"x": 1}, {"x": 2}])
+except DataQualityError as error:
+    print(error)
+    print("Extra info: column =", error.column)
+
+## CELL: md
+
+**Explanation.** The exception carries `column` and `offending_rows` attributes, so
+callers can build a report or skip/fix the exact rows. Rich exceptions turn a
+`try/except` from "what happened?" into "here is exactly what to do".
+
+### G. Expert Example — exception hierarchy for a pipeline
+
+## CELL: code
+
+class PipelineError(Exception):
+    """Base for all pipeline failures."""
+
+
+class LoadError(PipelineError):
+    """Data could not be loaded."""
+
+
+class PreprocessError(PipelineError):
+    """Data could not be transformed."""
+
+
+class TrainError(PipelineError):
+    """Model training failed."""
+
+
+class Stage:
+    """A pipeline stage that raises stage-specific errors."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def run(self, value):
+        if value is None:
+            raise PreprocessError(f"stage {self.name} received None input")
+        return value * 2
+
+
+def run_pipeline(stages, initial):
+    current = initial
+    for stage in stages:
+        try:
+            current = stage.run(current)
+        except PipelineError as error:
+            print(f"  stage {stage.name} failed: {error}")
+            raise PipelineError(f"pipeline aborted at stage {stage.name}") from error
+    return current
+
+
+stages = [Stage("clean"), Stage("scale"), Stage("encode")]
+try:
+    print(run_pipeline(stages, 5))       # works: 5 -> 40
+    run_pipeline(stages, None)           # fails at the first stage
+except PipelineError as error:
+    print("Outer:", error)
+    print("Cause chain:", type(error.__cause__).__name__)
+
+## CELL: md
+
+**Explanation.** Each stage raises a specific subclass; the orchestrator catches
+the family (`PipelineError`), logs the failing stage, and re-raises with the chain
+intact. This hierarchy lets different parts of the app handle errors at the right
+level of detail.
+
+### I. Common Mistakes
+
+- ❌ Inheriting from `BaseException` instead of `Exception` (you would catch `SystemExit`).
+- ❌ One flat list of unrelated exceptions — build a small hierarchy.
+- ❌ Forgetting `super().__init__(message)` so `str(error)` is empty.
+- ❌ Raising built-ins when a domain exception would communicate intent.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Define `CartError(Exception)`, `EmptyCartError(CartError)` and
+`UnknownItemError(CartError)`. Make a `Cart` raise them appropriately.
+
+**Challenge exercise**
+
+Define `ExperimentError`, `ConfigError(ExperimentError)` and
+`ConvergenceError(ExperimentError)`, each carrying a `details` dict. Throw one and
+inspect the details at the call site.
+
+### K. Quick Review
+
+- Custom exceptions inherit from `Exception`.
+- Build hierarchies that mirror how callers catch.
+- Exceptions can carry structured data (`column`, `rows`, `details`).
+- Wrap and re-raise with `from error` to keep the cause chain.
+- Domain exceptions make error handling read like your problem domain.
+
+---
+
+## 7.3 Iterators in Classes
+
+### A. Learning Objectives
+
+- Make a class iterable with `__iter__` (and optionally `__next__`).
+- Explain the difference between an iterable and an iterator.
+
+### B. Theory
+
+- **Iterable** — an object you can loop over; must provide `__iter__` returning an
+  iterator.
+- **Iterator** — an object with `__next__` that returns the next value and raises
+  `StopIteration` when exhausted.
+
+`for x in obj:` calls `iter(obj)` → `obj.__iter__()`, then repeatedly calls
+`next(iterator)` → `__next__()` until `StopIteration`.
+
+### E. Beginner Example — a class that counts down
+
+## CELL: code
+
+class Countdown:
+    """An iterator: counts down from a start value to 1."""
+
+    def __init__(self, start):
+        self.current = start
+
+    def __iter__(self):
+        return self          # Countdown is its own iterator
+
+    def __next__(self):
+        if self.current <= 0:
+            raise StopIteration
+        value = self.current
+        self.current -= 1
+        return value
+
+
+for number in Countdown(3):
+    print(number)
+
+print("list(...):", list(Countdown(4)))
+
+## CELL: md
+
+**Explanation.** `__iter__` returns self; `__next__` produces one value per call and
+raises `StopIteration` when done. Everything that understands iterables — `for`,
+`list()`, `sum()` — now works on `Countdown`.
+
+### F. Intermediate Example — a reusable iterator for rows
+
+## CELL: code
+
+class RowIterator:
+    """Iterates over a list of rows, one at a time (e.g. streaming a file)."""
+
+    def __init__(self, rows):
+        self._rows = rows
+        self._index = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self._index >= len(self._rows):
+            raise StopIteration
+        row = self._rows[self._index]
+        self._index += 1
+        return row
+
+
+rows = [{"id": 1}, {"id": 2}, {"id": 3}]
+for row in RowIterator(rows):
+    print("processing", row["id"])
+
+# It is single-use: exhausted after one pass
+it = RowIterator(rows)
+print("first pass:", [r["id"] for r in it])
+print("second pass (empty):", [r["id"] for r in it])
+
+## CELL: md
+
+**Explanation.** The iterator is *exhaustible* — one pass, then `StopIteration`.
+That is why `__iter__` returning `self` is only right for single-pass iterators.
+For re-iterable collections, `__iter__` should return a *fresh* iterator each time.
+
+### G. Expert Example — re-iterable collection + streaming iterator
+
+## CELL: code
+
+class Dataset:
+    """A dataset that is RE-ITERABLE (each iter() gives a fresh iterator)."""
+
+    def __init__(self, rows):
+        self.rows = rows
+
+    def __iter__(self):
+        # Return a NEW iterator each time, so the dataset can be looped
+        # over again and again.
+        return RowIterator(self.rows)
+
+    def __len__(self):
+        return len(self.rows)
+
+    def sample(self, n):
+        """First n rows as a new Dataset (no external dependencies)."""
+        return Dataset(self.rows[:n])
+
+
+ds = Dataset([{"v": 1}, {"v": 2}, {"v": 3}, {"v": 4}])
+print("Pass 1:", [r["v"] for r in ds])
+print("Pass 2:", [r["v"] for r in ds])        # works again!
+print("len:", len(ds))
+print("sample(2):", [r["v"] for r in ds.sample(2)])
+
+## CELL: md
+
+**Explanation.** `Dataset.__iter__` returns a *new* `RowIterator` per call, so the
+same dataset can be looped many times — like a list. `RowIterator` remains the
+single-pass workhorse. The pair (iterable collection + iterator class) is the
+textbook design.
+
+### I. Common Mistakes
+
+- ❌ Returning `self` from `__iter__` when the object should be re-iterable.
+- ❌ Forgetting `StopIteration` — infinite loops in `for`.
+- ❌ Making `__next__` raise `StopIteration` too early (off-by-one).
+- ❌ Confusing "iterable" (has `__iter__`) with "iterator" (has `__next__`).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Weekday` iterator that yields "Mon".."Sun" (wrap around once), then stops.
+
+**Challenge exercise**
+
+Create a `ChunkedReader` class that iterates over a list in chunks of size `n`,
+yielding `[item, item, ...]` lists. Test with `list(range(10))` and `n=3`.
+
+### K. Quick Review
+
+- Iterable = has `__iter__`; iterator = has `__next__` (+ `__iter__` returning self).
+- `StopIteration` signals the end.
+- Re-iterable collections return a fresh iterator from `__iter__`.
+- Iterators are lazy and single-pass.
+- `for`, `list()`, `sum()` all work on your classes automatically.
+
+---
+
+## 7.4 Generators Implemented with Classes
+
+### A. Learning Objectives
+
+- Use generator functions (`yield`) inside class methods.
+- Contrast generator methods with explicit iterator classes.
+- Use generators for lazy, memory-friendly processing.
+
+### B. Theory
+
+A **generator function** contains `yield`; calling it returns a generator object —
+an iterator that computes values lazily, one at a time. Inside classes, methods
+can be generators:
+
+```python
+class DataStream:
+    def stream(self, values):
+        for v in values:
+            yield v * 2      # computed on demand
+```
+
+When to use a generator vs an explicit iterator class:
+
+- Generator function → quick, lazy, no class ceremony.
+- Iterator class → needs extra state, `__next__` bookkeeping, or must be reusable.
+
+### E. Beginner Example
+
+## CELL: code
+
+class SquareGenerator:
+    """A class whose method is a generator: yields squares on demand."""
+
+    def squares(self, n):
+        for i in range(1, n + 1):
+            yield i * i
+
+
+gen = SquareGenerator()
+print("Type:", type(gen.squares(3)).__name__)   # generator
+
+for value in SquareGenerator().squares(4):
+    print(value)
+
+print("Consumed lazily:", list(SquareGenerator().squares(3)))
+
+## CELL: md
+
+**Explanation.** `squares()` contains `yield`, so calling it returns a generator —
+nothing is computed until you iterate. The class provides context (maybe shared
+state later), the generator provides laziness.
+
+### F. Intermediate Example — lazy file-like streaming in a class
+
+## CELL: code
+
+class CsvStreamer:
+    """Streams rows from a CSV text without loading it all into memory."""
+
+    def __init__(self, csv_text):
+        self.lines = csv_text.splitlines()
+
+    def rows(self):
+        """Generator: yields each row as a list of fields, one at a time."""
+        for line in self.lines:
+            if line.strip():
+                yield [field.strip() for field in line.split(",")]
+
+
+data = "name,age\nAyesha,20\nBilal,21\n"
+streamer = CsvStreamer(data)
+
+# The first yield happens only when the first next() is called
+row_iter = streamer.rows()
+print("First row:", next(row_iter))
+print("Rest:     ", list(row_iter))
+
+## CELL: md
+
+**Explanation.** `rows()` is lazy: memory use is O(one row), not O(file). For a
+1 GB CSV, the difference is enormous. The class holds the source; the generator
+streams it. This is the pattern behind `csv.DictReader` and pandas' chunked reads.
+
+### G. Expert Example — generators for a windowed time series
+
+## CELL: code
+
+from typing import Iterator
+
+
+class RollingWindow:
+    """Generates sliding windows over a time series.
+
+    Example: series [1,2,3,4,5] with window=3 yields
+    [1,2,3], [2,3,4], [3,4,5] -- without materialising all windows.
+    """
+
+    def __init__(self, series: list[float], window: int) -> None:
+        if window < 1:
+            raise ValueError("window must be >= 1")
+        self.series = series
+        self.window = window
+
+    def windows(self) -> Iterator[list[float]]:
+        for start in range(len(self.series) - self.window + 1):
+            yield self.series[start:start + self.window]
+
+    def count(self) -> int:
+        return max(0, len(self.series) - self.window + 1)
+
+
+series = [10.0, 12.0, 13.0, 15.0, 18.0]
+rw = RollingWindow(series, 3)
+print("count:", rw.count())
+for window in rw.windows():
+    print(window)
+print("mean of each window:",
+      [round(sum(w) / len(w), 2) for w in rw.windows()])
+
+## CELL: md
+
+**Explanation.** The generator yields each window only when asked — perfect for
+rolling statistics over long series. The class wraps the generator with metadata
+(`count()`) and validation. Generators inside classes give you laziness *and*
+structure.
+
+### I. Common Mistakes
+
+- ❌ Forgetting `yield` and returning a list — you lose laziness.
+- ❌ Mixing `return value` with `yield` in the same generator (return ends it).
+- ❌ Iterating a generator twice (generators are single-use — re-call the method).
+- ❌ Building giant intermediate lists when a generator would stream.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Fibonacci` class with a generator method `sequence(n)` yielding the
+first `n` Fibonacci numbers.
+
+**Challenge exercise**
+
+Create a `DataBatcher` class with `batches(rows, size)` yielding lists of `size`
+rows, plus `total_batches()` metadata. Test on 10 rows with size 3.
+
+### K. Quick Review
+
+- `yield` turns a method into a generator: lazy, one-at-a-time.
+- Generators are single-use; re-call the method to restart.
+- Use generators inside classes for streaming, windows, batches.
+- Explicit iterator classes are for reusable/stateful iterators.
+- Laziness saves memory on big data.
+
+---
+
+## 7.5 Context Managers and `__enter__` / `__exit__`
+
+### A. Learning Objectives
+
+- Explain `with` and the `__enter__` / `__exit__` protocol.
+- Write classes that manage resources (files, connections, model state).
+
+### B. Theory
+
+`with` guarantees that cleanup runs even when the body raises:
+
+```python
+with Resource() as res:
+    ...use res...          # __exit__ runs no matter what
+```
+
+The protocol:
+
+- `__enter__(self)` — set up; its return value becomes `as <name>`.
+- `__exit__(self, exc_type, exc_value, traceback)` — clean up; return `True` to
+  suppress the exception, `False` (or `None`) to let it propagate.
+
+### E. Beginner Example
+
+## CELL: code
+
+class Timer:
+    """Times a block of code using the with-statement protocol."""
+
+    def __enter__(self):
+        import time
+        self._start = time.perf_counter()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        import time
+        elapsed = time.perf_counter() - self._start
+        print(f"elapsed: {elapsed * 1000:.3f} ms")
+        return False       # do NOT suppress exceptions
+
+
+with Timer():
+    total = sum(range(1_000_000))
+
+print("done")
+
+## CELL: md
+
+**Explanation.** `__enter__` starts the clock; `__exit__` reports and returns
+`False`, so exceptions propagate normally. Even if the body raised, `__exit__`
+would still run and print the timing.
+
+### F. Intermediate Example — safe model state
+
+## CELL: code
+
+class TemporaryModel:
+    """A model that toggles 'training mode' only inside a with-block."""
+
+    def __init__(self):
+        self.training = False
+        self.epochs_run = 0
+
+    def __enter__(self):
+        self.training = True
+        print("training mode ON")
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.training = False
+        print("training mode OFF (cleanup guaranteed)")
+        return False
+
+    def step(self):
+        if not self.training:
+            raise RuntimeError("step() only allowed while training")
+        self.epochs_run += 1
+
+
+model = TemporaryModel()
+with model as m:
+    m.step()
+    m.step()
+print("epochs run:", model.epochs_run)
+
+try:
+    model.step()          # outside the with-block -> error
+except RuntimeError as error:
+    print("Blocked:", error)
+
+## CELL: md
+
+**Explanation.** The context manager *guarantees* cleanup: even if `step()` raised
+inside the block, `__exit__` would reset `training`. This "temporary capability"
+pattern is used for things like gradient tracking or profiling in real libraries.
+
+### G. Expert Example — a managed CSV session
+
+## CELL: code
+
+import csv
+import io
+
+
+class CsvSession:
+    """Wraps a CSV source; closes/exposes nothing when the block ends.
+
+    Demonstrates a resource-managing context manager with a custom __exit__
+    that reports exceptions instead of silently swallowing them.
+    """
+
+    def __init__(self, csv_text: str) -> None:
+        self._text = csv_text
+
+    def __enter__(self) -> "CsvSession":
+        self._reader = csv.DictReader(io.StringIO(self._text))
+        self.row_count = 0
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> bool:
+        if exc_type is not None:
+            print(f"CsvSession cleanup after {exc_type.__name__}: {exc_value}")
+        else:
+            print(f"CsvSession clean exit; {self.row_count} rows consumed")
+        return False      # never swallow
+
+    def rows(self):
+        for row in self._reader:
+            self.row_count += 1
+            yield row
+
+
+data = "city,temp\nKarachi,30\nLahore,28\n"
+with CsvSession(data) as session:
+    for row in session.rows():
+        print(row)
+
+# The __exit__ prints its report automatically when the block ends.
+
+## CELL: md
+
+**Explanation.** The session sets up its reader in `__enter__`, and `__exit__`
+reports what happened — clean or exceptional — while never swallowing errors
+(returns `False`). Context managers are the Pythonic way to express "this resource
+exists only for this block".
+
+### I. Common Mistakes
+
+- ❌ Returning `True` from `__exit__` by accident — that *suppresses* exceptions.
+- ❌ Forgetting `return False` when you want errors to propagate.
+- ❌ Doing expensive setup in `__init__` instead of `__enter__` (init runs even
+  without the `with`).
+- ❌ Using `contextlib` decorators when a class is clearer (both are fine — pick
+  the readable one).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `FileOpener` context manager that prints "opened"/"closed" and closes the
+file in `__exit__` (use `open` manually, not the built-in context manager).
+
+**Challenge exercise**
+
+Create a `Profiler` that records function-call counts: `__enter__` resets a
+counter, and a method `track()` increments it; `__exit__` prints the total. Run a
+loop inside the block.
+
+### K. Quick Review
+
+- `with obj as x:` calls `__enter__` then guarantees `__exit__`.
+- Return `True` from `__exit__` to suppress exceptions; `False` to propagate.
+- Context managers are the Pythonic resource-cleanup tool.
+- They work even when the body raises.
+- Use them for files, connections, temporary state, timing, profiling.
+
+---
+
+## 7.6 Callable Objects with `__call__`
+
+### A. Learning Objectives
+
+- Make objects callable like functions with `__call__`.
+- Use callable objects to carry state between calls (closure on steroids).
+
+### B. Theory
+
+Defining `__call__` lets you call an object like a function:
+
+```python
+obj = MyCallable()
+result = obj(3, 4)     # calls obj.__call__(3, 4)
+```
+
+Why not just use a function? Because the object can **carry state** — parameters,
+counters, fitted values — between calls.
+
+### E. Beginner Example
+
+## CELL: code
+
+class Greeter:
+    """A callable that remembers how many times it has been called."""
+
+    def __init__(self, greeting):
+        self.greeting = greeting
+        self.calls = 0
+
+    def __call__(self, name):
+        self.calls += 1
+        return f"{self.greeting}, {name}!"
+
+
+greet = Greeter("Hello")
+print(greet("Ayesha"))
+print(greet("Bilal"))
+print("Called", greet.calls, "times")
+
+## CELL: md
+
+**Explanation.** `greet("Ayesha")` works because `__call__` is defined. The object
+remembers `calls` between invocations — state a plain function would need globals
+or a class wrapper for.
+
+### F. Intermediate Example — callable as a strategy
+
+## CELL: code
+
+class PolynomialKernel:
+    """A callable kernel: carries its degree parameter."""
+
+    def __init__(self, degree=2):
+        self.degree = degree
+
+    def __call__(self, a, b):
+        return (a * b + 1) ** self.degree
+
+
+class RbfKernel:
+    """RBF kernel: carries its gamma parameter."""
+
+    def __init__(self, gamma=1.0):
+        self.gamma = gamma
+
+    def __call__(self, a, b):
+        return __import__("math").exp(-self.gamma * (a - b) ** 2)
+
+
+def similarity_matrix(xs, ys, kernel):
+    """Works with any callable kernel."""
+    return [[kernel(x, y) for y in ys] for x in xs]
+
+
+print("Polynomial (degree 2):", similarity_matrix([1, 2], [1, 2], PolynomialKernel(2)))
+print("RBF:", [[round(v, 3) for v in row]
+               for row in similarity_matrix([0, 1], [0, 1], RbfKernel(1.0))])
+
+## CELL: md
+
+**Explanation.** Kernels are classic callable objects: they are configured
+(`degree`, `gamma`) and behave like functions. `similarity_matrix` only needs
+"something callable with two args" — any kernel plugs in.
+
+### G. Expert Example — callable model for sklearn-style fit/predict
+
+## CELL: code
+
+class LinearPredictor:
+    """A callable model: fit() stores parameters, __call__ predicts.
+
+    After fitting, the object itself can be used as a prediction function.
+    """
+
+    def __init__(self, learning_rate: float = 0.1) -> None:
+        self.learning_rate = learning_rate
+        self.slope = 0.0
+        self.intercept = 0.0
+
+    def fit(self, X, y) -> "LinearPredictor":
+        n = len(X)
+        mean_x = sum(X) / n
+        mean_y = sum(y) / n
+        slope = sum((x - mean_x) * (yi - mean_y) for x, yi in zip(X, y)) / \
+                sum((x - mean_x) ** 2 for x in X)
+        self.slope = slope
+        self.intercept = mean_y - slope * mean_x
+        return self
+
+    def __call__(self, x: float) -> float:
+        """Predict for one x -- callable like a function."""
+        return self.intercept + self.slope * x
+
+    def predict_many(self, xs) -> list[float]:
+        return [self(x) for x in xs]
+
+    def __repr__(self) -> str:
+        return f"LinearPredictor(slope={self.slope:.3f}, intercept={self.intercept:.3f})"
+
+
+model = LinearPredictor().fit([1, 2, 3, 4], [2, 4, 6, 8])
+print(model)
+print("model(5):", model(5))                    # callable
+print("many:", model.predict_many([5, 6, 7]))
+
+# Works anywhere a function is expected:
+import statistics
+print("applied to a list:", list(map(model, [1, 2, 3])))
+
+## CELL: md
+
+**Explanation.** After `fit()`, the model object *is* a prediction function:
+`model(5)` works, and it can even be passed to `map()`. The callable-object pattern
+lets fitted models flow through functional code seamlessly.
+
+### I. Common Mistakes
+
+- ❌ Defining `__call__` when a method (`predict`) would be clearer — use `__call__`
+  when "this object behaves like a function".
+- ❌ Making `__call__` mutate state silently (surprising side effects).
+- ❌ Forgetting `__call__` needs `self`.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Multiplier` callable that multiplies its argument by a stored factor.
+Use it with `map` on a list.
+
+**Challenge exercise**
+
+Create a `FeatureHasher`-style callable that maps a string to a fixed-size vector
+using `hash() % size` (deterministic within a run). Fit nothing; just call it on
+several strings.
+
+### K. Quick Review
+
+- `__call__` makes objects callable like functions.
+- Callable objects carry state between calls.
+- Perfect for kernels, fitted models, configured functions.
+- Use `__call__` when the object *is* a function with configuration.
+- Works with `map`, `sorted(key=...)`, etc.
+
+---
+
+## 7.7 OOP with Modules and Packages
+
+### A. Learning Objectives
+
+- Organise classes into modules and packages.
+- Import classes cleanly and avoid circular imports.
+
+### B. Theory
+
+A **module** is a `.py` file; a **package** is a folder with `__init__.py`.
+Good structure for a Data Science project:
+
+```text
+mypackage/
+    __init__.py
+    data/
+        __init__.py
+        loader.py        # class DataLoader
+        cleaner.py       # class DataCleaner
+    models/
+        __init__.py
+        base.py          # class BaseModel
+        linear.py        # class LinearRegression
+    utils.py             # helper functions
+```
+
+Import styles:
+
+```python
+from mypackage.data.loader import DataLoader   # direct class import
+import mypackage.models.linear as linear       # module import
+```
+
+**Circular imports** (A imports B, B imports A) are a design smell — usually fixed
+by moving the shared code into a third module or importing inside functions.
+
+### E. Beginner Example — build a tiny package and import it
+
+## CELL: code
+
+import os
+import sys
+import tempfile
+import importlib
+
+# Create a small package on disk to demonstrate real imports
+tmp = tempfile.mkdtemp(prefix="oop_pkg_")
+pkg_dir = os.path.join(tmp, "mypkg")
+os.makedirs(os.path.join(pkg_dir, "models"), exist_ok=True)
+
+with open(os.path.join(pkg_dir, "__init__.py"), "w", encoding="utf-8") as f:
+    f.write('"""A tiny demo package."""\n')
+
+with open(os.path.join(pkg_dir, "models", "__init__.py"), "w", encoding="utf-8") as f:
+    f.write("from .linear import LinearModel\n")
+
+with open(os.path.join(pkg_dir, "models", "linear.py"), "w", encoding="utf-8") as f:
+    f.write(
+        "class LinearModel:\n"
+        "    \"\"\"A tiny linear model.\"\"\"\n"
+        "    def __init__(self):\n"
+        "        self.name = 'linear'\n"
+        "    def fit(self, X, y):\n"
+        "        return self\n"
+    )
+
+sys.path.insert(0, tmp)
+
+# Import the class through the package (the __init__ re-exports it)
+from mypkg.models import LinearModel
+
+model = LinearModel()
+print("Imported:", type(model).__name__, "| name:", model.name)
+print("Module file:", LinearModel.__module__)
+
+## CELL: md
+
+**Explanation.** The package on disk mirrors how real projects are organised. The
+`models/__init__.py` re-exports `LinearModel` so callers write
+`from mypkg.models import LinearModel` — a clean public API that hides the file
+layout.
+
+### F. Intermediate Example — importing the same class two ways
+
+## CELL: code
+
+# Style 1: import the module, then use module.Class
+import mypkg.models.linear as linear_mod
+m1 = linear_mod.LinearModel()
+
+# Style 2: import the class directly
+from mypkg.models import LinearModel
+m2 = LinearModel()
+
+print("Same class:", type(m1) is type(m2))
+print("m1.fit ->", m1.fit([1], [2]).name)
+
+# Inspect where the class really lives
+import inspect
+print("Defined in:", inspect.getsourcefile(LinearModel))
+
+## CELL: md
+
+**Explanation.** Both import styles reach the same class object. Direct class
+imports are usually the clearest; module imports help when names collide. Also
+note `mypkg.models.linear` is the *canonical* module path shown by `__module__`.
+
+### G. Expert Example — avoiding circular imports
+
+## CELL: code
+
+# Circular imports happen when two modules import each other at the top.
+# Demonstration: a chain that WOULD be circular if imported eagerly.
+
+circular_a = os.path.join(tmp, "circular_a.py")
+circular_b = os.path.join(tmp, "circular_b.py")
+
+with open(circular_a, "w", encoding="utf-8") as f:
+    f.write(
+        "# circular_a.py -- imports b at the TOP\n"
+        "from circular_b import helper_b\n"
+        "\n"
+        "def helper_a():\n"
+        "    return 'a'\n"
+    )
+
+with open(circular_b, "w", encoding="utf-8") as f:
+    f.write(
+        "# circular_b.py -- imports a at the TOP\n"
+        "from circular_a import helper_a\n"
+        "\n"
+        "def helper_b():\n"
+        "    return 'b'\n"
+    )
+
+try:
+    importlib.import_module("circular_a")
+except ImportError as error:
+    print("Circular import fails:", error)
+
+## CELL: md
+
+**Explanation.** Each module imports the other at the top; whichever loads first
+finds its dependency half-initialised → `ImportError`. Fixes:
+
+1. Move the shared code into a third module (both import it).
+2. Import *inside* the function that needs it (lazy import).
+
+## CELL: code
+
+# Fix: import inside the function (lazy import) breaks the cycle.
+with open(circular_a, "w", encoding="utf-8") as f:
+    f.write(
+        "# circular_a.py -- no top-level import\n"
+        "def helper_a():\n"
+        "    from circular_b import helper_b   # lazy import\n"
+        "    return 'a' + helper_b()\n"
+    )
+
+with open(circular_b, "w", encoding="utf-8") as f:
+    f.write(
+        "# circular_b.py -- no top-level import\n"
+        "def helper_b():\n"
+        "    return 'b'\n"
+    )
+
+module_a = importlib.import_module("circular_a")
+print(module_a.helper_a())     # 'ab' -- cycle broken
+
+# Cleanup demo package from sys.path
+sys.path = [p for p in sys.path if p != tmp]
+
+## CELL: md
+
+**Explanation.** With the import moved inside the function, the modules load in any
+order. In real projects, prefer *moving shared code to a common module* — lazy
+imports are a pragmatic escape hatch, not a first choice.
+
+### I. Common Mistakes
+
+- ❌ Circular imports at module top — restructure instead.
+- ❌ `from module import *` — pollutes the namespace; import what you need.
+- ❌ Putting every class in one giant module — split by responsibility.
+- ❌ Forgetting `__init__.py` (namespace packages aside) for classic packages.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create (on disk, like above) a package `analytics` with `metrics.py` (MSE, MAE)
+and `models.py` (MeanModel). Import both classes and use them.
+
+**Challenge exercise**
+
+Reproduce a circular-import failure on disk and fix it both ways (shared module and
+lazy import). Write a Markdown explanation of which fix you prefer and why.
+
+### K. Quick Review
+
+- Modules = `.py` files; packages = folders with `__init__.py`.
+- `__init__.py` can re-export a clean public API.
+- Import classes directly; avoid `import *`.
+- Circular imports are a design smell — share a common module or import lazily.
+- Mirror your domain in the folder structure.
+
+---
+
+## 7.8 Testing Classes with `unittest`
+
+### A. Learning Objectives
+
+- Write `unittest.TestCase` classes for your classes.
+- Test construction, methods, properties and error paths.
+- Run tests from a notebook (and know the CLI form).
+
+### B. Theory
+
+`unittest` is the standard library test framework. A test is a `TestCase`
+subclass with `test_*` methods and assertions:
+
+```python
+import unittest
+
+class TestBankAccount(unittest.TestCase):
+    def test_deposit_increases_balance(self):
+        acc = BankAccount("A", 0)
+        acc.deposit(50)
+        self.assertEqual(acc.balance, 50)
+
+    def test_negative_deposit_raises(self):
+        acc = BankAccount("A", 0)
+        with self.assertRaises(ValueError):
+            acc.deposit(-5)
+
+if __name__ == "__main__":
+    unittest.main()
+```
+
+### E. Beginner Example — first tests
+
+## CELL: code
+
+import unittest
+
+
+class BankAccount:
+    """The class under test."""
+
+    def __init__(self, owner, balance=0.0):
+        self.owner = owner
+        self.balance = balance
+
+    def deposit(self, amount):
+        if amount <= 0:
+            raise ValueError("deposit must be positive")
+        self.balance += amount
+        return self.balance
+
+    def withdraw(self, amount):
+        if amount <= 0:
+            raise ValueError("withdrawal must be positive")
+        if amount > self.balance:
+            raise ValueError("insufficient funds")
+        self.balance -= amount
+        return self.balance
+
+
+class TestBankAccount(unittest.TestCase):
+    """Tests for BankAccount."""
+
+    def test_initial_balance(self):
+        acc = BankAccount("Ayesha")
+        self.assertEqual(acc.balance, 0.0)
+
+    def test_deposit_updates_balance(self):
+        acc = BankAccount("Ayesha", 100)
+        acc.deposit(50)
+        self.assertEqual(acc.balance, 150.0)
+
+    def test_deposit_rejects_non_positive(self):
+        acc = BankAccount("Ayesha")
+        with self.assertRaises(ValueError):
+            acc.deposit(0)
+
+    def test_withdraw_refuses_overdraft(self):
+        acc = BankAccount("Ayesha", 10)
+        with self.assertRaises(ValueError):
+            acc.withdraw(20)
+
+    def test_withdraw_leaves_correct_balance(self):
+        acc = BankAccount("Ayesha", 100)
+        acc.withdraw(30)
+        self.assertEqual(acc.balance, 70.0)
+
+
+# Run the tests in the notebook:
+suite = unittest.defaultTestLoader.loadTestsFromTestCase(TestBankAccount)
+result = unittest.TextTestRunner(verbosity=2).run(suite)
+print("success:", result.wasSuccessful())
+
+## CELL: md
+
+**Explanation.** Each `test_*` method checks one behaviour — happy path and error
+path. `assertEqual` checks values; `assertRaises` checks that errors are raised.
+The runner prints one line per test and a summary.
+
+### F. Intermediate Example — setUp for shared fixtures
+
+## CELL: code
+
+class Student:
+    def __init__(self, name, gpa=0.0):
+        self.name = name
+        self.gpa = gpa
+        self.grades = []
+
+    def add_grade(self, score):
+        if not 0 <= score <= 100:
+            raise ValueError("score must be 0-100")
+        self.grades.append(score)
+
+    def average(self):
+        return sum(self.grades) / len(self.grades) if self.grades else 0.0
+
+
+class TestStudent(unittest.TestCase):
+    """Uses setUp to build a fresh student for every test."""
+
+    def setUp(self):
+        self.student = Student("Ayesha")
+
+    def test_new_student_has_no_grades(self):
+        self.assertEqual(self.student.average(), 0.0)
+
+    def test_average_of_grades(self):
+        self.student.add_grade(80)
+        self.student.add_grade(100)
+        self.assertEqual(self.student.average(), 90.0)
+
+    def test_out_of_range_grade_raises(self):
+        with self.assertRaises(ValueError):
+            self.student.add_grade(101)
+
+    def test_grades_accumulate(self):
+        self.student.add_grade(70)
+        self.student.add_grade(80)
+        self.assertEqual(len(self.student.grades), 2)
+
+
+suite = unittest.defaultTestLoader.loadTestsFromTestCase(TestStudent)
+result = unittest.TextTestRunner(verbosity=2).run(suite)
+print("success:", result.wasSuccessful())
+
+## CELL: md
+
+**Explanation.** `setUp` runs before every test, giving each test a *fresh*
+`Student` — tests never share state, so they cannot contaminate each other. This
+is the single most important habit for reliable class tests.
+
+### G. Expert Example — testing a dataclass model
+
+## CELL: code
+
+from dataclasses import dataclass, field
+
+
+@dataclass
+class ModelConfig:
+    """The class under test (Notebook 05)."""
+
+    name: str
+    learning_rate: float = 0.01
+    epochs: int = 100
+    hidden_sizes: tuple[int, ...] = (64, 32)
+    seed: int | None = None
+
+
+class TestModelConfig(unittest.TestCase):
+    def test_defaults_applied(self):
+        cfg = ModelConfig("mlp")
+        self.assertEqual(cfg.learning_rate, 0.01)
+        self.assertEqual(cfg.epochs, 100)
+        self.assertEqual(cfg.hidden_sizes, (64, 32))
+
+    def test_equality_by_value(self):
+        a = ModelConfig("mlp", seed=42)
+        b = ModelConfig("mlp", seed=42)
+        self.assertEqual(a, b)          # dataclass __eq__
+        self.assertIsNot(a, b)          # but different objects
+
+    def test_frozen_config_is_hashable(self):
+        a = ModelConfig("mlp", seed=42)
+        b = ModelConfig("mlp", seed=42)
+        self.assertEqual(hash(a), hash(b))
+        self.assertEqual(len({a, b}), 1)   # dedupes in a set
+
+    def test_custom_values(self):
+        cfg = ModelConfig("tree", learning_rate=0.5, epochs=10)
+        self.assertEqual(cfg.learning_rate, 0.5)
+        self.assertEqual(cfg.epochs, 10)
+
+
+suite = unittest.defaultTestLoader.loadTestsFromTestCase(TestModelConfig)
+result = unittest.TextTestRunner(verbosity=2).run(suite)
+print("success:", result.wasSuccessful())
+
+## CELL: md
+
+**Explanation.** Tests pin the generated dataclass behaviour (defaults, equality,
+hashing) so refactors cannot silently change it. In a real project you would run
+`python -m unittest discover` from the terminal instead of inside a notebook —
+the tests are identical.
+
+### I. Common Mistakes
+
+- ❌ Sharing mutable state between tests (use `setUp`).
+- ❌ Testing implementation details instead of behaviour.
+- ❌ One giant test method asserting everything (hard to diagnose failures).
+- ❌ Forgetting error-path tests (`assertRaises`).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Write `unittest` tests for a `Queue` class: push/pop order, empty error, size.
+
+**Challenge exercise**
+
+Write tests for `LinearPredictor.fit/predict` from Section 7.6: exact values on a
+known line, and behaviour on a single point (or degenerate input).
+
+### K. Quick Review
+
+- Tests are `TestCase` subclasses with `test_*` methods.
+- `assertEqual`, `assertRaises`, `assertTrue`, `assertIsNot` are the core tools.
+- `setUp` gives every test a fresh fixture.
+- Test behaviour, not internals.
+- Run with `unittest.main()` in scripts or `python -m unittest` in the terminal.
+
+---
+
+## 7.9 Docstrings in Classes
+
+### A. Learning Objectives
+
+- Write Google/NumPy-style docstrings for classes and methods.
+- Make `help()` and IDE tooltips useful.
+
+### B. Theory
+
+Docstrings are the contract documentation of your classes. A good class docstring
+states the *purpose*; method docstrings state parameters, returns and exceptions.
+
+```python
+class DataLoader:
+    """Loads tabular data from a CSV file.
+
+    Attributes:
+        path (str): Location of the CSV file.
+
+    Methods:
+        load(): Read the file and return a list of rows.
+    """
+```
+
+### E. Beginner Example
+
+## CELL: code
+
+class Greeter:
+    """A greeting service with a custom salutation.
+
+    Attributes:
+        greeting (str): The word used to greet people.
+    """
+
+    def __init__(self, greeting):
+        """Create a greeter.
+
+        Args:
+            greeting: A friendly word, e.g. 'Hello'.
+        """
+        self.greeting = greeting
+
+    def greet(self, name):
+        """Return a personalised greeting.
+
+        Args:
+            name: The person to greet.
+
+        Returns:
+            A string like 'Hello, Ayesha!'.
+        """
+        return f"{self.greeting}, {name}!"
+
+
+print(Greeter("Hi").greet("Ayesha"))
+print("Docstring:", Greeter.greet.__doc__.splitlines()[0])
+
+## CELL: md
+
+**Explanation.** Docstrings document *what* the method does, *what it takes* and
+*what it returns*. `help(Greeter)` and IDE hover tooltips now show this text —
+your future self and teammates will thank you.
+
+### F. Intermediate Example — documenting errors and formats
+
+## CELL: code
+
+class CsvLoader:
+    """Loads CSV text into a list of dict rows.
+
+    Attributes:
+        columns (list[str]): Column names from the header row.
+    """
+
+    def __init__(self, csv_text: str):
+        """Parse CSV text.
+
+        Args:
+            csv_text: The full CSV contents, with a header row.
+
+        Raises:
+            ValueError: If csv_text has no data rows.
+        """
+        import csv
+        import io
+        reader = list(csv.DictReader(io.StringIO(csv_text)))
+        if not reader:
+            raise ValueError("csv_text contains no data rows")
+        self.columns = list(reader[0].keys())
+        self._rows = reader
+
+    def rows(self) -> list[dict]:
+        """Return all rows as dictionaries keyed by column name."""
+        return list(self._rows)
+
+
+help(CsvLoader)
+
+## CELL: md
+
+**Explanation.** `help(CsvLoader)` renders the full documentation — attributes,
+parameters, return types and the `ValueError` contract. Documenting the *Raises*
+section is what turns docstrings from decoration into a debugging tool.
+
+### G. Expert Example — module-level + class-level documentation
+
+## CELL: code
+
+# (In a real project this docstring lives at the top of the .py module.)
+
+class Experiment:
+    """Tracks one experiment: config, metrics and notes.
+
+    This class is intentionally small: it stores data (Notebook 05) and
+    delegates all workflow to collaborators (Notebook 09).
+
+    Attributes:
+        experiment_id (str): Unique identifier.
+        config (ModelConfig): Immutable hyperparameter settings.
+        metrics (dict[str, float]): Named metric values, e.g. {'mse': 0.1}.
+        notes (list[str]): Free-form observations during the run.
+
+    Example:
+        >>> exp = Experiment("exp-1", ModelConfig("linear"))
+        >>> exp.log_metric("mse", 0.12)
+        >>> exp.notes
+        []
+    """
+
+    def __init__(self, experiment_id: str, config) -> None:
+        """Create an empty experiment.
+
+        Args:
+            experiment_id: Unique identifier for this experiment.
+            config: Frozen ModelConfig with the hyperparameters.
+        """
+        self.experiment_id = experiment_id
+        self.config = config
+        self.metrics: dict[str, float] = {}
+        self.notes: list[str] = []
+
+    def log_metric(self, name: str, value: float) -> None:
+        """Record one metric value.
+
+        Args:
+            name: Metric name (e.g. 'accuracy').
+            value: Numeric value.
+
+        Raises:
+            ValueError: If the metric name is empty.
+        """
+        if not name:
+            raise ValueError("metric name must not be empty")
+        self.metrics[name] = value
+
+
+print(Experiment("exp-1", {"kind": "linear"}).log_metric("mse", 0.1) is None)
+
+## CELL: md
+
+**Explanation.** This docstring follows the NumPy/Google convention with an
+`Example` block (doctest-compatible) and full `Attributes`/`Args`/`Raises`
+sections. Professional docstrings make a class *self-documenting* — the docs and
+the code live in the same place and cannot drift apart.
+
+### I. Common Mistakes
+
+- ❌ Documenting "what the code does" instead of "what the contract is".
+- ❌ Docstrings that disagree with the code (update them together).
+- ❌ One-line docstrings for complex methods with several parameters.
+- ❌ Omitting `Raises` — error behaviour is part of the contract.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Write a full docstring for a `Temperature` class (attributes, methods, raises).
+
+**Challenge exercise**
+
+Add `Example` blocks (doctest style) to `CsvLoader.rows` and verify them with
+`doctest.testmod()` if you can.
+
+### K. Quick Review
+
+- Docstrings document purpose, params, returns and errors.
+- Follow a convention (Google or NumPy) consistently.
+- `help()` and IDE tooltips render them.
+- Keep docstrings in sync with the code.
+- An `Example` section is worth a thousand words.
+
+---
+
+## 7.10 Clean-Code Practices for OOP
+
+### A. Learning Objectives
+
+- Apply naming, size and structure habits that keep classes clean.
+- Refactor toward small, readable, self-documenting code.
+
+### B. Theory
+
+Clean OOP code is *readable, focused and honest*. The habits:
+
+1. **Meaningful names** — `compute_average_gpa`, not `calc`.
+2. **Small methods** — one clear job each; extract helpers.
+3. **Small classes** — SRP from Notebook 06.
+4. **No magic numbers** — name the constants.
+5. **Return early** — guards before main logic.
+6. **Tell, don't ask** — ask objects to do things, don't reach into them.
+7. **Prefer composition over inheritance** (Notebook 05).
+
+### E. Beginner Example — before and after
+
+## CELL: code
+
+# BAD: magic numbers, cryptic names, one giant method
+class d:
+    def __init__(self, n, s):
+        self.n = n
+        self.s = s
+
+    def calc(self):
+        x = 0
+        for i in self.s:
+            if i > 2.5:
+                x += 1
+        return x / 42.0 * 100
+
+
+# GOOD: readable, named constants, guard clause, clear method
+class PassingRateCalculator:
+    """Computes the percentage of students above a passing GPA."""
+
+    PASSING_GPA = 2.5
+    MAX_GPA = 4.0
+
+    def __init__(self, gpas):
+        self.gpas = gpas
+
+    def calculate(self):
+        if not self.gpas:
+            return 0.0
+        passing = sum(1 for gpa in self.gpas if gpa >= self.PASSING_GPA)
+        return passing / len(self.gpas) * 100
+
+
+print(f"{PassingRateCalculator([3.8, 2.1, 3.2, 4.0]).calculate():.0f}%")
+
+## CELL: md
+
+**Explanation.** The "good" version names the constants (`PASSING_GPA`), names the
+class and methods for their purpose, and guards the empty case. Same logic — but
+readable at a glance and testable by name.
+
+### F. Intermediate Example — tell, don't ask
+
+## CELL: code
+
+# BAD: the caller reaches inside and decides
+class Report:
+    def __init__(self):
+        self.header = "Report"
+        self.lines = ["a", "b"]
+
+    def render(self):
+        # caller assembles the pieces itself (ask, ask, ask)
+        return f"{self.header}\n" + "\n".join(self.lines)
+
+
+# GOOD: the report renders itself (tell)
+class Report:
+    def __init__(self, title, lines):
+        self.title = title
+        self.lines = lines
+
+    def render(self):
+        """The object does its own work -- callers just ask."""
+        return f"== {self.title} ==\n" + "\n".join(self.lines)
+
+
+r = Report("Q3", ["revenue up", "costs down"])
+print(r.render())
+
+## CELL: md
+
+**Explanation.** "Tell, don't ask" means callers ask an object to *do* something
+(`report.render()`) instead of extracting its parts and doing it themselves. The
+object stays the single owner of its format; callers stay simple.
+
+### G. Expert Example — clean ML class
+
+## CELL: code
+
+class BaselineModel:
+    """A constant predictor: always returns the training mean.
+
+    Clean-code checklist: meaningful names, no magic numbers, small methods,
+    docstrings, and a tiny public interface.
+    """
+
+    def __init__(self) -> None:
+        self.mean: float | None = None
+
+    def fit(self, y: list[float]) -> "BaselineModel":
+        """Store the training mean as the prediction constant."""
+        self.mean = sum(y) / len(y)
+        return self
+
+    def predict(self, x: float) -> float:
+        """Return the constant prediction for any input."""
+        if self.mean is None:
+            raise RuntimeError("fit() must be called before predict()")
+        return self.mean
+
+
+model = BaselineModel().fit([2.0, 4.0, 6.0])
+print("predictions:", [model.predict(v) for v in [1, 2, 3]])
+
+## CELL: md
+
+**Explanation.** Five methods? No — two. Named constants? Only one, and it is a
+field. Every method is one sentence long. This class is clean because it is *small
+and honest*: fit stores a number, predict returns it. Clean code is mostly about
+restraint.
+
+### I. Common Mistakes
+
+- ❌ Magic numbers (`/ 42.0`) — name them.
+- ❌ Huge methods — extract, extract, extract.
+- ❌ Cryptic names (`d`, `calc`, `x`) — spend the extra keystrokes.
+- ❌ Reaching into other objects (ask, don't ask).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Refactor a `LoanCalculator` with magic numbers (`0.05`, `12`, `0.02`) into named
+constants with docstrings.
+
+**Challenge exercise**
+
+Take a messy 40-line method from your own code and split it into a class with
+three small, documented methods. Paste both versions and explain the improvement.
+
+### K. Quick Review
+
+- Names, size and structure are the currency of clean code.
+- Name constants; no magic numbers.
+- Small methods with one job.
+- Tell objects what to do — don't reach into them.
+- Clean code is mostly restraint: small, honest classes.
+
+---
+
+## 7.11 Common OOP Mistakes
+
+### A. Learning Objectives
+
+- Recognise the most frequent OOP mistakes in student and production code.
+- Avoid them by habit.
+
+### B. The top mistakes
+
+1. **Mutable default arguments** — `def __init__(self, items=[])` shares one list
+   across all objects.
+2. **Forgetting `self`** — first parameter missing → `TypeError`.
+3. **Infinite recursion in properties** — naming the backing attribute the same as
+   the property.
+4. **Mutating class attributes through instances** — creating shadowing instance
+   attributes by accident.
+5. **Deep inheritance** — hierarchies that should be composition.
+6. **Giant classes** — many responsibilities.
+7. **Not calling `super().__init__()`** — missing parent state.
+8. **Exposing mutable internals** — `return self._data` hands out the real list.
+9. **Overusing `isinstance` checks** instead of polymorphism/duck typing.
+10. **Ignoring exception hygiene** — swallowing errors, or not raising domain errors.
+
+### E. Interactive demonstrations
+
+## CELL: code
+
+# Mistake 1: mutable default argument
+class ShoppingCartBad:
+    def __init__(self, items=[]):     # BAD: shared list!
+        self.items = items
+
+cart_a = ShoppingCartBad()
+cart_b = ShoppingCartBad()
+cart_a.items.append("apple")
+print("cart_b sees apple?!", cart_b.items)   # shared state leak
+
+
+class ShoppingCartGood:
+    def __init__(self, items=None):   # GOOD: None sentinel + fresh list
+        self.items = items if items is not None else []
+
+cart_c = ShoppingCartGood()
+cart_d = ShoppingCartGood()
+cart_c.items.append("apple")
+print("cart_d stays empty:", cart_d.items)
+
+## CELL: md
+
+## CELL: code
+
+# Mistake 2: forgetting self, and Mistake 7: forgetting super().__init__
+class Animal:
+    def __init__(self, name):
+        self.name = name
+
+
+class Dog(Animal):
+    def __init__(self, name, trick):
+        # super().__init__(name) is MISSING -> self.name never exists
+        self.trick = trick
+
+
+rex = Dog("Rex", "roll over")
+try:
+    print(rex.name)
+except AttributeError as error:
+    print("Missing parent init ->", error)
+
+## CELL: md
+
+## CELL: code
+
+# Mistake 3: property recursion
+class Broken:
+    @property
+    def value(self):
+        return self.value      # infinite recursion: reads the property again!
+
+
+try:
+    Broken().value
+except RecursionError:
+    print("RecursionError: property reads itself")
+
+## CELL: md
+
+## CELL: code
+
+# Mistake 8: exposing mutable internals
+class DataHolder:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def rows(self):
+        return self._rows      # BAD: caller can mutate the internal list
+
+    def safe_rows(self):
+        return list(self._rows)  # GOOD: defensive copy
+
+
+holder = DataHolder([[1], [2]])
+external = holder.rows()
+external.append([999])
+print("Internal corrupted:", holder.safe_rows())
+
+## CELL: md
+
+**Explanation.** Each mistake has a cheap fix: `None` sentinel defaults, `self` in
+every method, `super().__init__()`, `self._x` backing attributes, defensive copies.
+Recognition is half the battle — the other half is the habit.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Find and fix the mutable-default bug in a class you wrote this week.
+
+**Challenge exercise**
+
+Write a "spot the mistakes" quiz: create 5 small code snippets, each containing one
+of the mistakes above, and have a classmate (or yourself tomorrow) find them.
+
+### K. Quick Review
+
+- Mutable defaults, missing `self`, recursion, shadowing — know the big ones.
+- `super().__init__()` sets up the parent part.
+- Return copies of internal collections.
+- Prefer polymorphism over `isinstance` chains.
+- Keep hierarchies shallow and classes small.
+
+---
+
+## 7.12 Common Beginner Misconceptions
+
+### A. Learning Objectives
+
+- Clear up the mental models that make OOP feel hard.
+
+### B. The misconceptions
+
+1. **"A class is the same as an object."** No — the class is the blueprint, the
+   object is the building.
+2. **"`self` is a special keyword."** It is just a conventional parameter name.
+3. **"Private attributes are enforced."** Python uses conventions, not walls.
+4. **"Inheritance is the only way to reuse."** Composition often wins.
+5. **"OOP means every file must have a class."** Functions and modules are fine.
+6. **"More classes = better design."** A class per concept, not per line.
+7. **"`self.x = x` is magic."** It simply stores the argument on the object.
+8. **"Subclassing always means 'is-a'."** Make sure the substitution holds (LSP).
+9. **"OOP is slow because of classes."** Method call overhead is tiny; design
+   matters more than micro-performance.
+10. **"I must use OOP for everything now."** Python is multi-paradigm; use OOP
+    where objects genuinely help (Notebook 08).
+
+### E. Demonstration — misconception 1 and 2
+
+## CELL: code
+
+# Misconception 1: class vs object
+class Point:
+    pass
+
+print("Point is a class:", type(Point).__name__)          # type
+p = Point()
+print("p is an object:", type(p).__name__, "| of class:", type(p).__name__)
+
+# Misconception 2: self is just a name
+class Demo:
+    def method(this_object):      # works, but never do this!
+        return "self named 'this_object'"
+
+print(Demo().method())
+
+## CELL: md
+
+**Explanation.** `Point` is a `type` object (a class); `p` is an instance. And
+`self` is only a convention — `this_object` works identically, but every Python
+reader expects `self`. Both misconceptions dissolve once you see the mechanics.
+
+### F. Demonstration — misconception 3 (privacy) and 6 (class count)
+
+## CELL: code
+
+# Misconception 3: "private" is enforced
+class Secret:
+    def __init__(self):
+        self.__code = 123
+
+s = Secret()
+print("Mangled name:", s._Secret__code)   # reachable if you try
+
+# Misconception 6: more classes is not automatically better
+print("One well-named function can beat ten classes:",
+      "just compute", sum(range(101)))
+
+## CELL: md
+
+**Explanation.** `__code` is reachable through its mangled name — Python's privacy
+is a convention. And while OOP organises big systems, small computations stay
+happiest as plain functions. Use the right tool for the size of the problem.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Write one paragraph (Markdown cell) correcting this statement: "The class creates
+the object, so the class must contain the object's data."
+
+**Challenge exercise**
+
+For each misconception above, write a one-line counterexample from this course.
+
+### K. Quick Review
+
+- Class = blueprint; object = instance.
+- `self` is a convention.
+- Python privacy is convention, not enforcement.
+- Inheritance is not the only reuse tool.
+- Classes per concept, not per line.
+- Python is multi-paradigm — use OOP where it helps.
+
+---
+
+## 7.13 Performance and Maintainability Considerations
+
+### A. Learning Objectives
+
+- Know where OOP can cost performance — and where it cannot.
+- Prefer clean, maintainable code over micro-optimisation.
+
+### B. Theory
+
+Reality check: **attribute lookups and method calls add tiny overhead** (≈100 ns).
+For a Data Science workload the cost is dominated by algorithms, I/O and numeric
+libraries. So:
+
+1. **Design for maintainability first.** Readable > micro-optimised.
+2. **Watch the real costs**: `__slots__` for millions of tiny objects,
+   `@dataclass` overhead is fine, big class hierarchies are not slower per se.
+3. **Laziness wins** on big data: generators (7.4), iterators (7.3), streaming.
+4. **Cache derived values** (properties that compute the same thing repeatedly).
+5. **Profile before optimising** — `timeit` and `cProfile`, not guesses.
+
+### E. Beginner Example — measuring method-call overhead honestly
+
+## CELL: code
+
+import timeit
+
+# Same loop, three styles -- see how much OOP "costs" in reality
+def procedural_loop(n):
+    total = 0
+    for i in range(n):
+        total += i
+    return total
+
+
+class Adder:
+    def __init__(self):
+        self.total = 0
+
+    def add(self, i):
+        self.total += i
+
+
+def oop_loop(n):
+    adder = Adder()
+    for i in range(n):
+        adder.add(i)
+    return adder.total
+
+
+n = 1_000_000
+procedural_time = timeit.timeit(lambda: procedural_loop(n), number=3)
+oop_time = timeit.timeit(lambda: oop_loop(n), number=3)
+print(f"procedural: {procedural_time:.3f}s")
+print(f"oop       : {oop_time:.3f}s")
+print(f"ratio     : {oop_time / procedural_time:.2f}x slower")
+
+## CELL: md
+
+**Explanation.** The OOP version is a bit slower — a few method calls per loop
+iteration add up. But the ratio is small, and the code is more organised. Rule of
+thumb: **profile first**; if this loop is your bottleneck, use arrays/numpy-style
+vectorisation, not "remove classes".
+
+### F. Intermediate Example — __slots__ for many small objects
+
+## CELL: code
+
+import timeit
+
+
+class WithoutSlots:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+
+class WithSlots:
+    __slots__ = ("x", "y")     # declares fixed attributes: no per-object dict
+
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+
+def build(cls, n):
+    return [cls(i, i) for i in range(n)]
+
+
+n = 200_000
+time_no_slots = timeit.timeit(lambda: build(WithoutSlots, n), number=2)
+time_slots = timeit.timeit(lambda: build(WithSlots, n), number=2)
+
+import sys
+mem_no = sys.getsizeof(WithoutSlots(0, 0))
+mem_yes = sys.getsizeof(WithSlots(0, 0))
+print(f"no slots : {time_no_slots:.3f}s, instance size {mem_no} B")
+print(f"with slots: {time_slots:.3f}s, instance size {mem_yes} B")
+
+# __slots__ costs: no arbitrary attributes allowed
+try:
+    WithSlots(1, 2).z = 3
+except AttributeError as error:
+    print("__slots__ restricts attributes:", error)
+
+## CELL: md
+
+**Explanation.** `__slots__` removes the per-object `__dict__`, saving memory and a
+little time for *millions* of small objects — a real concern when storing millions
+of data points as objects. The trade-off: no arbitrary new attributes, and less
+flexible code. Use it only when profiling shows memory matters.
+
+### G. Expert Example — caching derived properties
+
+## CELL: code
+
+class SeriesStats:
+    """A numeric series that caches expensive derived statistics.
+
+    The property computes once, then serves cached values until invalidated.
+    """
+
+    def __init__(self, values):
+        self.values = list(values)
+        self._cache = {}
+
+    def _invalidate(self):
+        self._cache = {}
+
+    def add(self, value):
+        self.values.append(value)
+        self._invalidate()
+
+    @property
+    def mean(self):
+        if "mean" not in self._cache:
+            self._cache["mean"] = sum(self.values) / len(self.values)
+        return self._cache["mean"]
+
+    @property
+    def std(self):
+        if "std" not in self._cache:
+            mean = self.mean
+            n = len(self.values)
+            variance = sum((v - mean) ** 2 for v in self.values) / (n - 1)
+            self._cache["std"] = variance ** 0.5
+        return self._cache["std"]
+
+
+import timeit
+series = SeriesStats(list(range(100_000)))
+
+# First access computes; repeated access is served from the cache
+series.mean
+fast = timeit.timeit(lambda: series.mean, number=100_000)
+fast_std = timeit.timeit(lambda: series.std, number=100_000)
+print(f"cached mean access: {fast:.4f}s for 100k reads")
+print(f"cached std access : {fast_std:.4f}s for 100k reads")
+print("mean:", round(series.mean, 3), "| std:", round(series.std, 3))
+
+## CELL: md
+
+**Explanation.** The first `mean`/`std` access computes; later accesses are dict
+lookups. `add()` invalidates the cache so values never go stale. Caching derived
+properties is the classic OOP performance technique — but only add it when you
+measure that repeated computation actually costs you.
+
+### I. Common Mistakes
+
+- ❌ Optimising before profiling (premature optimisation).
+- ❌ Removing classes "for speed" when the bottleneck is elsewhere.
+- ❌ Caching without invalidation (stale results!).
+- ❌ Building millions of objects when numpy/pandas structures would be better.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Use `timeit` to compare `sum(range(n))` vs a `SumCounter` class with an `add`
+method for `n = 1_000_000`. Report the ratio and what it means.
+
+**Challenge exercise**
+
+Add a cached `median` property to `SeriesStats` with correct invalidation, and
+verify it stays correct after `add()`.
+
+### K. Quick Review
+
+- OOP overhead is tiny; design for maintainability first.
+- Profile before optimising (timeit / cProfile).
+- `__slots__` helps with millions of small objects — with trade-offs.
+- Cache derived values, but invalidate properly.
+- On big data, prefer laziness (generators) and vectorised libraries.
+
+---
+
+## 🏁 End of Notebook 07 — Summary & Exercise Solutions
+
+### What you learned
+
+- Exceptions in classes and custom exception hierarchies.
+- Iterators, generators, context managers and callable objects.
+- Modules, packages, `unittest` and docstrings.
+- Clean-code habits, classic mistakes, misconceptions and performance reality.
+
+### Solutions to exercises
+
+> Try the exercises first! Solutions are here only for checking.
+
+**7.1 — Beginner: withdraw with clear error**
+
+## CELL: code
+
+class BankAccount:
+    def __init__(self, owner, balance=0.0):
+        self.owner = owner
+        self.balance = balance
+
+    def withdraw(self, amount):
+        if amount <= 0:
+            raise ValueError("withdrawal must be positive")
+        if amount > self.balance:
+            raise ValueError(
+                f"insufficient funds: balance {self.balance}, requested {amount}"
+            )
+        self.balance -= amount
+        return self.balance
+
+
+acc = BankAccount("Ayesha", 10)
+try:
+    acc.withdraw(50)
+except ValueError as error:
+    print("Friendly message:", error)
+
+## CELL: md
+
+**7.1 — Challenge: Warehouse with rollback**
+
+## CELL: code
+
+class Warehouse:
+    def __init__(self):
+        self.stock = {"apple": 10, "banana": 5}
+
+    def ship(self, item, quantity):
+        if item not in self.stock:
+            raise KeyError(f"unknown item {item!r}")
+        if quantity <= 0:
+            raise ValueError("quantity must be positive")
+        if quantity > self.stock[item]:
+            raise ValueError(f"only {self.stock[item]} {item} available")
+
+        start = dict(self.stock)
+        try:
+            self.stock[item] -= quantity
+            # ... imagine a shipping step that can fail here ...
+            if quantity > 3:
+                raise RuntimeError("shipping truck full")
+        except Exception:
+            self.stock = start          # rollback
+            raise
+        return f"shipped {quantity} {item}"
+
+
+wh = Warehouse()
+try:
+    wh.ship("apple", 5)
+except RuntimeError as error:
+    print("Failed:", error)
+print("Stock after failed ship:", wh.stock)   # unchanged
+
+## CELL: md
+
+**7.2 — Beginner: CartError hierarchy**
+
+## CELL: code
+
+class CartError(Exception):
+    pass
+
+
+class EmptyCartError(CartError):
+    pass
+
+
+class UnknownItemError(CartError):
+    pass
+
+
+class Cart:
+    def __init__(self):
+        self.items = []
+
+    def checkout(self):
+        if not self.items:
+            raise EmptyCartError("cannot checkout an empty cart")
+
+    def remove(self, item):
+        if item not in self.items:
+            raise UnknownItemError(f"{item!r} is not in the cart")
+        self.items.remove(item)
+
+
+cart = Cart()
+try:
+    cart.checkout()
+except CartError as error:
+    print("Caught as CartError:", error)
+
+## CELL: md
+
+**7.2 — Challenge: errors carrying details**
+
+## CELL: code
+
+class ExperimentError(Exception):
+    pass
+
+
+class ConfigError(ExperimentError):
+    def __init__(self, message, details=None):
+        super().__init__(message)
+        self.details = details or {}
+
+
+class ConvergenceError(ExperimentError):
+    def __init__(self, message, details=None):
+        super().__init__(message)
+        self.details = details or {}
+
+
+try:
+    raise ConvergenceError(
+        "model did not converge",
+        details={"epochs": 100, "final_loss": 0.9, "suggestion": "lower learning_rate"},
+    )
+except ExperimentError as error:
+    print(error)
+    print("details:", error.details)
+
+## CELL: md
+
+**7.3 — Beginner: Weekday iterator**
+
+## CELL: code
+
+class Weekday:
+    DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+    def __init__(self):
+        self._index = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self._index >= len(self.DAYS):
+            raise StopIteration
+        day = self.DAYS[self._index]
+        self._index += 1
+        return day
+
+
+print(list(Weekday()))
+
+## CELL: md
+
+**7.3 — Challenge: ChunkedReader**
+
+## CELL: code
+
+class ChunkedReader:
+    def __init__(self, items, size):
+        self.items = items
+        self.size = size
+
+    def __iter__(self):
+        for start in range(0, len(self.items), self.size):
+            yield self.items[start:start + self.size]
+
+
+print(list(ChunkedReader(list(range(10)), 3)))
+# [[0, 1, 2], [3, 4, 5], [6, 7, 8], [9]]
+
+## CELL: md
+
+**7.4 — Beginner: Fibonacci generator**
+
+## CELL: code
+
+class Fibonacci:
+    def sequence(self, n):
+        a, b = 0, 1
+        for _ in range(n):
+            yield a
+            a, b = b, a + b
+
+
+print(list(Fibonacci().sequence(10)))
+# [0, 1, 1, 2, 3, 5, 8, 13, 21, 34]
+
+## CELL: md
+
+**7.4 — Challenge: DataBatcher**
+
+## CELL: code
+
+class DataBatcher:
+    def __init__(self, rows, size):
+        self.rows = rows
+        self.size = size
+
+    def batches(self):
+        for start in range(0, len(self.rows), self.size):
+            yield self.rows[start:start + self.size]
+
+    def total_batches(self):
+        return (len(self.rows) + self.size - 1) // self.size
+
+
+batcher = DataBatcher(list(range(10)), 3)
+print(batcher.total_batches())          # 4
+print(list(batcher.batches()))
+
+## CELL: md
+
+**7.5 — Beginner: FileOpener context manager**
+
+## CELL: code
+
+import os
+
+class FileOpener:
+    def __init__(self, path, mode="w"):
+        self.path = path
+        self.mode = mode
+        self.file = None
+
+    def __enter__(self):
+        print(f"opening {self.path}")
+        self.file = open(self.path, self.mode, encoding="utf-8")
+        return self.file
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        print("closing file")
+        if self.file:
+            self.file.close()
+        return False
+
+
+with FileOpener("_tmp_ctx.txt") as f:
+    f.write("hello")
+print("file written:", open("_tmp_ctx.txt", encoding="utf-8").read())
+os.remove("_tmp_ctx.txt")
+
+## CELL: md
+
+**7.5 — Challenge: Profiler context manager**
+
+## CELL: code
+
+class Profiler:
+    def __enter__(self):
+        self.calls = 0
+        return self
+
+    def track(self):
+        self.calls += 1
+        return self.calls
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        print(f"total tracked calls: {self.calls}")
+        return False
+
+
+with Profiler() as profiler:
+    for i in range(100):
+        profiler.track()
+# prints: total tracked calls: 100
+
+## CELL: md
+
+**7.6 — Beginner: Multiplier callable**
+
+## CELL: code
+
+class Multiplier:
+    def __init__(self, factor):
+        self.factor = factor
+
+    def __call__(self, value):
+        return value * self.factor
+
+
+double = Multiplier(2)
+print(list(map(double, [1, 2, 3])))   # [2, 4, 6]
+
+## CELL: md
+
+**7.6 — Challenge: FeatureHasher callable**
+
+## CELL: code
+
+class FeatureHasher:
+    def __init__(self, size=8):
+        self.size = size
+
+    def __call__(self, text):
+        vector = [0] * self.size
+        for token in text.lower().split():
+            vector[hash(token) % self.size] += 1
+        return vector
+
+
+hasher = FeatureHasher(8)
+print(hasher("data science data"))
+print(hasher("science data"))
+
+## CELL: md
+
+**7.7 — Beginner: analytics package**
+
+## CELL: code
+
+import os, sys, tempfile, importlib
+
+tmp = tempfile.mkdtemp(prefix="oop_pkg_analytics_")
+pkg = os.path.join(tmp, "analytics")
+os.makedirs(pkg, exist_ok=True)
+with open(os.path.join(pkg, "__init__.py"), "w", encoding="utf-8") as f:
+    f.write("from .metrics import MSE, MAE\nfrom .models import MeanModel\n")
+with open(os.path.join(pkg, "metrics.py"), "w", encoding="utf-8") as f:
+    f.write("class MSE:\n    def compute(self, a, b):\n"
+            "        return sum((x-y)**2 for x,y in zip(a,b))/len(a)\n"
+            "class MAE:\n    def compute(self, a, b):\n"
+            "        return sum(abs(x-y) for x,y in zip(a,b))/len(a)\n")
+with open(os.path.join(pkg, "models.py"), "w", encoding="utf-8") as f:
+    f.write("class MeanModel:\n    def predict(self, values):\n"
+            "        return [sum(values)/len(values)]*len(values)\n")
+
+sys.path.insert(0, tmp)
+from analytics import MSE, MAE, MeanModel
+
+print(MSE().compute([1, 2, 3], [2, 2, 4]))          # 1.0
+print(MAE().compute([1, 2, 3], [2, 2, 4]))          # 0.666...
+print(MeanModel().predict([2, 4, 6]))
+sys.path = [p for p in sys.path if p != tmp]
+
+## CELL: md
+
+**7.7 — Challenge: circular import analysis**
+
+## CELL: code
+
+# Fix 1 (shared module): both modules import from common.py
+import os, sys, tempfile, importlib
+
+tmp = tempfile.mkdtemp(prefix="oop_pkg_shared_")
+with open(os.path.join(tmp, "common.py"), "w", encoding="utf-8") as f:
+    f.write("SHARED = 'shared value'\n")
+with open(os.path.join(tmp, "a.py"), "w", encoding="utf-8") as f:
+    f.write("from common import SHARED\n"
+            "def f(): return 'a:' + SHARED\n")
+with open(os.path.join(tmp, "b.py"), "w", encoding="utf-8") as f:
+    f.write("from common import SHARED\n"
+            "def g(): return 'b:' + SHARED\n")
+
+sys.path.insert(0, tmp)
+a = importlib.import_module("a")
+b = importlib.import_module("b")
+print(a.f(), b.g())          # both work: shared module breaks the cycle
+sys.path = [p for p in sys.path if p != tmp]
+
+## CELL: md
+
+**7.8 — Beginner: Queue tests**
+
+## CELL: code
+
+import unittest
+
+
+class Queue:
+    def __init__(self):
+        self._items = []
+
+    def push(self, item):
+        self._items.append(item)
+
+    def pop(self):
+        if not self._items:
+            raise IndexError("queue is empty")
+        return self._items.pop(0)
+
+    def size(self):
+        return len(self._items)
+
+
+class TestQueue(unittest.TestCase):
+    def test_pop_returns_in_order(self):
+        q = Queue()
+        q.push(1)
+        q.push(2)
+        q.push(3)
+        self.assertEqual(q.pop(), 1)
+        self.assertEqual(q.pop(), 2)
+        self.assertEqual(q.pop(), 3)
+
+    def test_pop_on_empty_raises(self):
+        with self.assertRaises(IndexError):
+            Queue().pop()
+
+    def test_size(self):
+        q = Queue()
+        q.push("a")
+        q.push("b")
+        self.assertEqual(q.size(), 2)
+
+
+suite = unittest.defaultTestLoader.loadTestsFromTestCase(TestQueue)
+result = unittest.TextTestRunner(verbosity=1).run(suite)
+print("success:", result.wasSuccessful())
+
+## CELL: md
+
+**7.8 — Challenge: LinearPredictor tests**
+
+## CELL: code
+
+class LinearPredictor:
+    def fit(self, X, y):
+        n = len(X)
+        mean_x = sum(X) / n
+        mean_y = sum(y) / n
+        slope = sum((x - mean_x) * (yi - mean_y) for x, yi in zip(X, y)) / \
+                sum((x - mean_x) ** 2 for x in X)
+        self.slope = slope
+        self.intercept = mean_y - slope * mean_x
+        return self
+
+    def __call__(self, x):
+        return self.intercept + self.slope * x
+
+
+class TestLinearPredictor(unittest.TestCase):
+    def test_perfect_line(self):
+        model = LinearPredictor().fit([1, 2, 3], [2, 4, 6])
+        self.assertAlmostEqual(model(4), 8.0, places=6)
+
+    def test_flat_line(self):
+        model = LinearPredictor().fit([1, 2, 3], [5, 5, 5])
+        self.assertAlmostEqual(model(100), 5.0, places=6)
+
+    def test_single_point_raises(self):
+        with self.assertRaises(ZeroDivisionError):
+            LinearPredictor().fit([1], [2])   # zero variance denominator
+
+
+suite = unittest.defaultTestLoader.loadTestsFromTestCase(TestLinearPredictor)
+result = unittest.TextTestRunner(verbosity=1).run(suite)
+print("success:", result.wasSuccessful())
+
+## CELL: md
+
+**7.9 — Beginner: Temperature docstring**
+
+## CELL: code
+
+class Temperature:
+    """A temperature in Celsius with conversions.
+
+    Attributes:
+        celsius (float): The stored temperature in Celsius.
+    """
+
+    def __init__(self, celsius: float):
+        """Create a Temperature.
+
+        Args:
+            celsius: Value in Celsius.
+
+        Raises:
+            ValueError: If celsius is below absolute zero (-273.15).
+        """
+        if celsius < -273.15:
+            raise ValueError("below absolute zero")
+        self.celsius = celsius
+
+    def to_fahrenheit(self) -> float:
+        """Convert to Fahrenheit.
+
+        Returns:
+            The temperature in degrees Fahrenheit.
+        """
+        return self.celsius * 9 / 5 + 32
+
+
+print(Temperature(25).to_fahrenheit())
+
+## CELL: md
+
+**7.9 — Challenge: doctest Example blocks**
+
+## CELL: code
+
+import doctest
+
+
+class CsvLoader:
+    """Loads CSV text into rows.
+
+    Example:
+        >>> loader = CsvLoader("a,b\n1,2\n3,4")
+        >>> loader.rows()
+        [{'a': '1', 'b': '2'}, {'a': '3', 'b': '4'}]
+    """
+
+    def __init__(self, text):
+        import csv, io
+        self._reader = list(csv.DictReader(io.StringIO(text)))
+
+    def rows(self):
+        """Return all rows.
+
+        Example:
+            >>> CsvLoader("x\\n1\\n").rows()
+            [{'x': '1'}]
+        """
+        return list(self._reader)
+
+
+results = doctest.testmod(verbose=False)
+print("doctests run:", results.attempted, "| failures:", results.failed)
+
+## CELL: md
+
+**7.10 — Beginner: LoanCalculator refactor**
+
+## CELL: code
+
+class LoanCalculator:
+    """Computes monthly loan payments with named constants."""
+
+    MONTHS_PER_YEAR = 12
+    ANNUAL_INTEREST = 0.05
+    ADMIN_FEE_RATE = 0.02
+
+    def __init__(self, principal):
+        self.principal = principal
+
+    def monthly_payment(self):
+        monthly_rate = self.ANNUAL_INTEREST / self.MONTHS_PER_YEAR
+        return (self.principal * monthly_rate) / (1 - (1 + monthly_rate) ** -self.MONTHS_PER_YEAR)
+
+    def admin_fee(self):
+        return self.principal * self.ADMIN_FEE_RATE
+
+
+loan = LoanCalculator(100_000)
+print(round(loan.monthly_payment(), 2))
+print(loan.admin_fee())
+
+## CELL: md
+
+**7.10 — Challenge: your own refactor** *(no single right answer — apply the checklist)*
+
+## CELL: code
+
+# Checklist applied to any messy method:
+# 1. Meaningful names for everything.
+# 2. Named constants instead of magic numbers.
+# 3. Extract helper methods (one job each).
+# 4. Guard clauses before main logic.
+# 5. Docstrings on every public method.
+
+
+def checklist_demo(values):
+    """Returns the passing rate: share of values >= 60 (named constant)."""
+    PASSING = 60
+    if not values:
+        return 0.0
+    passing = sum(1 for v in values if v >= PASSING)
+    return passing / len(values)
+
+
+print(checklist_demo([40, 70, 90, 55]))
+
+## CELL: md
+
+**7.11 — Beginner: fix the mutable default**
+
+## CELL: code
+
+class ShoppingCart:
+    def __init__(self, items=None):
+        self.items = items if items is not None else []
+
+a = ShoppingCart()
+b = ShoppingCart()
+a.items.append("x")
+print(b.items)   # [] -- fixed!
+
+## CELL: md
+
+**7.11 — Challenge: spot-the-mistakes quiz** *(create 5 snippets, e.g.)*
+
+## CELL: code
+
+# 1. class A: def __init__(self, items=[]): ...          -> mutable default
+# 2. def method(): ... (no self)                          -> missing self
+# 3. @property def x(self): return self.x                 -> recursion
+# 4. class B(A): def __init__(self): self.y = 1           -> no super().__init__
+# 5. def get(self): return self._data                     -> exposed internals
+print("Find the mistake in each snippet above (answers: 1,2,3,4,5).")
+
+## CELL: md
+
+**7.12 — Beginner: correct the misconception**
+
+## CELL: code
+
+# The statement "the class contains the object's data" confuses blueprint with
+# building. The class DEFINES what data objects will have; each OBJECT stores
+# its own copy. `Student` is the blueprint; `Student("Ayesha", 3.8)` builds an
+# object that carries Ayesha's data.
+class Student:
+    def __init__(self, name, gpa):
+        self.name = name
+        self.gpa = gpa
+
+s = Student("Ayesha", 3.8)
+print(s.name, s.gpa)   # data lives on the OBJECT, not the class
+
+## CELL: md
+
+**7.12 — Challenge: counterexamples per misconception** *(write in Markdown)*
+
+## CELL: md
+
+- 1. Class vs object → `Point` is the class; `Point()` is the object.
+- 2. `self` is a convention → `obj.method()` passes the object as the first arg.
+- 3. Privacy is convention → `obj._Secret__code` is reachable.
+- 4. Inheritance is not the only reuse → composition (Notebook 05) often wins.
+- 5. Not every file needs a class → modules of functions are idiomatic.
+- 6. More classes ≠ better → one focused function can beat ten classes.
+- 7. `self.x = x` is just storage → it copies the argument onto the object.
+- 8. Subclassing needs LSP → a Penguin must not inherit Bird.fly.
+- 9. OOP is not slow → profile; the bottleneck is rarely the classes.
+- 10. OOP is a tool, not a religion → Python is multi-paradigm.
+
+**7.13 — Beginner: timeit comparison**
+
+## CELL: code
+
+import timeit
+
+
+class SumCounter:
+    def __init__(self):
+        self.total = 0
+
+    def add(self, i):
+        self.total += i
+
+
+def function_style(n):
+    return sum(range(n))
+
+
+def class_style(n):
+    c = SumCounter()
+    for i in range(n):
+        c.add(i)
+    return c.total
+
+
+n = 1_000_000
+t_fun = timeit.timeit(lambda: function_style(n), number=3)
+t_cls = timeit.timeit(lambda: class_style(n), number=3)
+print(f"function: {t_fun:.3f}s | class: {t_cls:.3f}s | ratio {t_cls / t_fun:.1f}x")
+print("Meaning: a class costs a little per-method-call overhead, but that is")
+print("rarely the bottleneck; design for clarity and profile before optimizing.")
+
+## CELL: md
+
+**7.13 — Challenge: cached median**
+
+## CELL: code
+
+class SeriesStats:
+    def __init__(self, values):
+        self.values = list(values)
+        self._cache = {}
+
+    def _invalidate(self):
+        self._cache = {}
+
+    def add(self, value):
+        self.values.append(value)
+        self._invalidate()
+
+    @property
+    def median(self):
+        if "median" not in self._cache:
+            ordered = sorted(self.values)
+            n = len(ordered)
+            mid = n // 2
+            if n % 2:
+                self._cache["median"] = ordered[mid]
+            else:
+                self._cache["median"] = (ordered[mid - 1] + ordered[mid]) / 2
+        return self._cache["median"]
+
+
+s = SeriesStats([3, 1, 2])
+print(s.median)          # 2
+s.add(10)
+print(s.median)          # (2 + 3) / 2 = 2.5 -- cache invalidated correctly
+
+## CELL: md
+
+---
+
+### ▶️ Next notebook
+
+Continue with **[08 — OOP for Data Science](08_OOP_for_Data_Science.ipynb)**: build real
+Data Science components — datasets, cleaners, feature engineers, models, evaluators,
+pipelines and experiments — as well-designed classes.
+
+Back to the [course README](../README.md).

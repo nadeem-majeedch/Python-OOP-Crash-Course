@@ -1,0 +1,2430 @@
+## CELL: md
+
+# Inheritance and Polymorphism
+### Object-Oriented Programming in Python · Notebook 03
+
+[← 02 · Classes & Encapsulation](02_Classes_Objects_and_Encapsulation.ipynb) · [04 · Abstraction & Magic Methods →](04_Abstraction_and_Magic_Methods.ipynb) · [Course README](../README.md)
+
+> Prerequisite: Notebooks 01–02 (classes, `self`, `__init__`, encapsulation).
+
+---
+
+### Learning outcomes for this notebook
+
+After this notebook you will be able to:
+
+- Create subclasses that **inherit** attributes and methods from a parent.
+- Describe the four inheritance shapes: single, multilevel, multiple, hierarchical.
+- Override methods and call parent implementations with `super()`.
+- Understand Python's **MRO** and why multiple inheritance order matters.
+- Write polymorphic code that treats different classes uniformly.
+- Explain **duck typing** and how it differs from inheritance-based polymorphism.
+
+---
+
+## Module 3 · Inheritance and Polymorphism
+
+## 3.1 Introduction to Inheritance
+
+### A. Learning Objectives
+
+- Define inheritance: a class that *reuses and extends* another class.
+- Identify parent (base/super) and child (derived/sub) classes.
+- Explain the benefit: write once, reuse everywhere.
+
+### B. Theory
+
+**Inheritance** is a "is-a" relationship. A `Dog` *is an* `Animal`; a `LinearRegression`
+*is a* `Model`. The child class automatically gets everything the parent has —
+attributes and methods — and can add or replace its own.
+
+```mermaid
+classDiagram
+    class Animal {
+        +name
+        +speak()*
+        +describe()
+    }
+    class Dog
+    class Cat
+    Animal <|-- Dog
+    Animal <|-- Cat
+```
+
+Benefits:
+
+1. **Reuse** — common code lives once in the parent.
+2. **Extension** — children add new behaviour.
+3. **Polymorphism** — code written for the parent works for every child (Section 3.8).
+
+### C. Key Terms
+
+| Term | Meaning |
+|------|---------|
+| **Parent / base / superclass** | The class being inherited from. |
+| **Child / derived / subclass** | The class that inherits. |
+| **`issubclass(A, B)`** | Builtin: is `A` a subclass of `B`? |
+| **`isinstance(obj, C)`** | Builtin: is `obj` an instance of `C` (or a subclass)? |
+
+### D. Syntax
+
+```python
+class Parent:
+    ...
+
+class Child(Parent):     # Child inherits everything from Parent
+    ...
+```
+
+### E. Beginner Example
+
+## CELL: code
+
+class Animal:
+    """A base class for all animals."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def describe(self):
+        return f"I am {self.name}, an animal"
+
+
+class Dog(Animal):
+    """A Dog is an Animal -- inherits name and describe()."""
+
+    def bark(self):
+        return "Woof!"
+
+
+class Cat(Animal):
+    """A Cat is an Animal -- inherits name and describe()."""
+
+    def meow(self):
+        return "Meow!"
+
+
+rex = Dog("Rex")
+luna = Cat("Luna")
+
+# Inherited method -- defined once in Animal, usable by both children
+print(rex.describe())
+print(luna.describe())
+
+# Child-specific methods
+print(rex.bark())
+print(luna.meow())
+
+# isinstance checks
+print("rex is a Dog?", isinstance(rex, Dog))
+print("rex is an Animal?", isinstance(rex, Animal))
+print("Dog is a subclass of Animal?", issubclass(Dog, Animal))
+
+## CELL: md
+
+**Explanation.** `Dog` and `Cat` never defined `describe()` or `__init__` — they
+*inherited* them from `Animal`. Each child adds its own method (`bark`, `meow`).
+`isinstance(rex, Animal)` is `True` because `Dog` is a subclass — objects of a
+child class *are* instances of the parent type.
+
+### F. Intermediate Example — inheritance reduces duplication
+
+## CELL: code
+
+class BankAccount:
+    """Shared behaviour for all account types."""
+
+    def __init__(self, owner, balance=0.0):
+        self.owner = owner
+        self.balance = balance
+
+    def deposit(self, amount):
+        if amount <= 0:
+            raise ValueError("deposit must be positive")
+        self.balance += amount
+        return self.balance
+
+    def withdraw(self, amount):
+        if amount <= 0:
+            raise ValueError("withdrawal must be positive")
+        if amount > self.balance:
+            raise ValueError("insufficient funds")
+        self.balance -= amount
+        return self.balance
+
+    def __repr__(self):
+        return f"{type(self).__name__}(owner={self.owner!r}, balance={self.balance})"
+
+
+class SavingsAccount(BankAccount):
+    """A savings account that pays interest."""
+
+    def __init__(self, owner, balance=0.0, interest_rate=0.04):
+        super().__init__(owner, balance)
+        self.interest_rate = interest_rate
+
+    def add_interest(self):
+        """Add one period of interest to the balance."""
+        self.balance += self.balance * self.interest_rate
+
+
+class CheckingAccount(BankAccount):
+    """A checking account with a monthly fee."""
+
+    def __init__(self, owner, balance=0.0, monthly_fee=5.0):
+        super().__init__(owner, balance)
+        self.monthly_fee = monthly_fee
+
+    def apply_fee(self):
+        """Deduct the monthly fee (balance may reach 0, never below)."""
+        self.balance = max(0.0, self.balance - self.monthly_fee)
+
+
+savings = SavingsAccount("Ayesha", 1000, 0.05)
+checking = CheckingAccount("Bilal", 500)
+
+savings.deposit(200)          # inherited from BankAccount
+savings.add_interest()        # child-specific
+checking.withdraw(50)         # inherited
+checking.apply_fee()          # child-specific
+
+print(savings)
+print(checking)
+
+## CELL: md
+
+**Explanation.** `deposit`, `withdraw`, `owner` and `balance` are written **once**
+in `BankAccount`. Both children reuse them and add one small behaviour each
+(`add_interest`, `apply_fee`). Without inheritance we would have copied the account
+logic into both classes — duplication that invites bugs.
+
+### G. Expert Example — inheritance with clean design
+
+## CELL: code
+
+from typing import Protocol
+
+
+class Shape:
+    """Base class for all shapes.
+
+    Defines the shared interface; subclasses must implement ``area()``.
+    (Abstraction with enforced contracts is the topic of Notebook 04.)
+    """
+
+    def __init__(self, name: str) -> None:
+        if not name:
+            raise ValueError("name must not be empty")
+        self.name = name
+
+    def area(self) -> float:
+        raise NotImplementedError("subclasses must implement area()")
+
+    def describe(self) -> str:
+        """A string shared by every shape."""
+        return f"{self.name} with area {self.area():.2f}"
+
+
+class Circle(Shape):
+    def __init__(self, radius: float) -> None:
+        super().__init__("circle")
+        if radius <= 0:
+            raise ValueError("radius must be positive")
+        self.radius = radius
+
+    def area(self) -> float:
+        return 3.141592653589793 * self.radius ** 2
+
+
+class Square(Shape):
+    def __init__(self, side: float) -> None:
+        super().__init__("square")
+        if side <= 0:
+            raise ValueError("side must be positive")
+        self.side = side
+
+    def area(self) -> float:
+        return self.side ** 2
+
+
+for shape in [Circle(2.0), Square(3.0)]:
+    print(shape.describe())
+
+## CELL: md
+
+**Explanation.** The base class defines the *contract* (`area()` must exist) and
+shares the common `describe()`. Each subclass fills in its own `area()`.
+This "template" style — base defines the skeleton, children fill the details —
+is the foundation of abstraction (Notebook 04) and polymorphic pipelines
+(Notebook 08).
+
+### I. Common Mistakes
+
+- ❌ Using inheritance for "has-a" relationships — a `Car` *has a* `Wheel`;
+  composition (Notebook 05) is the right tool.
+- ❌ Deep, meaningless hierarchies (`Animal → Mammal → Dog → GoldenRetriever → ...`).
+- ❌ Forgetting to call `super().__init__()` and wondering why parent attributes are missing.
+- ❌ Overriding methods but accidentally changing their *signature* (Section 3.6).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Vehicle` base class with `__init__(self, brand)` and `honk()` returning
+`"Beep!"`. Create `Car(Vehicle)` with `drive()` and `Bicycle(Vehicle)` with
+`ring_bell()`. Demonstrate inheritance with `isinstance`.
+
+**Challenge exercise**
+
+Create `Employee` (name, salary, `annual_bonus()` → 10%) and `Manager(Employee)`
+with `annual_bonus()` → 20% and `direct_reports` list. Print bonuses for both.
+
+### K. Quick Review
+
+- Inheritance is an "is-a" relationship; children reuse parent code.
+- One definition in the parent is available to every child.
+- `isinstance`/`issubclass` verify the type relationships.
+- Inheritance removes duplication when classes share real structure.
+- Use it for "is-a", not "has-a".
+
+---
+
+## 3.2 Single Inheritance
+
+### A. Learning Objectives
+
+- Build a one-level hierarchy: one parent, one child.
+- Use `super().__init__()` to initialise the parent part of a child.
+
+### B. Theory
+
+**Single inheritance** = a class inherits from exactly one parent. It is the most
+common and the easiest to reason about: every attribute lookup goes parent → grandparent.
+
+```mermaid
+classDiagram
+    class Person
+    class Student
+    Person <|-- Student
+```
+
+The child's `__init__` typically calls `super().__init__(...)` first to set up the
+parent's attributes, then adds its own.
+
+### E. Beginner Example
+
+## CELL: code
+
+class Person:
+    """A person with a name and an age."""
+
+    def __init__(self, name, age):
+        self.name = name
+        self.age = age
+
+    def introduce(self):
+        return f"Hi, I am {self.name}, {self.age} years old"
+
+
+class Student(Person):
+    """A Student is a Person who also has a student ID."""
+
+    def __init__(self, name, age, student_id):
+        super().__init__(name, age)   # set up the Person part first
+        self.student_id = student_id  # then add the Student part
+
+    def study(self):
+        return f"{self.name} is studying hard"
+
+
+s = Student("Ayesha", 20, "DS-2026-001")
+print(s.introduce())        # inherited from Person
+print(s.study())            # defined in Student
+print("Attributes:", s.name, s.age, s.student_id)
+
+## CELL: md
+
+**Explanation.** `Student.__init__` calls `super().__init__(name, age)` to run the
+parent constructor — otherwise `self.name` and `self.age` would never exist. Then
+the child adds `student_id`. The inherited `introduce()` works unchanged.
+
+### F. Intermediate Example — layering behaviour
+
+## CELL: code
+
+class Logger:
+    """A simple logger that writes lines to a file."""
+
+    def __init__(self, filename):
+        self.filename = filename
+        self._lines = []
+
+    def log(self, message):
+        """Append a message to the log."""
+        self._lines.append(f"[{self.__class__.__name__}] {message}")
+
+    def save(self):
+        """Write all buffered lines to the file."""
+        with open(self.filename, "w", encoding="utf-8") as f:
+            f.write("\n".join(self._lines))
+        return len(self._lines)
+
+    def show(self):
+        return list(self._lines)
+
+
+class TimedLogger(Logger):
+    """A logger that timestamps every message."""
+
+    def __init__(self, filename, time_provider=None):
+        super().__init__(filename)
+        self._time = time_provider or (lambda: "12:00:00")
+
+    def log(self, message):
+        # add the timestamp, then reuse the parent's formatting logic
+        super().log(f"[{self._time()}] {message}")
+
+
+import os
+import tempfile
+
+log_dir = tempfile.mkdtemp(prefix="course_logs_")
+plain = Logger(os.path.join(log_dir, "log_plain.txt"))
+timed = TimedLogger(os.path.join(log_dir, "log_timed.txt"))
+
+plain.log("training started")
+timed.log("training started")
+timed.log("evaluation done")
+
+print("plain log :", plain.show())
+print("timed log :", timed.show())
+print("plain saved lines:", plain.save())
+
+## CELL: md
+
+**Explanation.** `TimedLogger` reuses the parent's storage logic but *wraps* the
+message with a timestamp before handing it to `super().log(...)`. This is a
+standard technique: child extends the parent's behaviour by calling the parent's
+version plus its own extra work.
+
+### G. Expert Example — single inheritance in a small ML context
+
+## CELL: code
+
+class BaseModel:
+    """Common behaviour for all models in this notebook series."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.trained = False
+
+    def fit(self, X, y):
+        """Train the model. Subclasses implement the algorithm."""
+        raise NotImplementedError
+
+    def predict(self, X):
+        """Predict for new data. Subclasses implement the algorithm."""
+        raise NotImplementedError
+
+    def score(self, X, y):
+        """Return a simple accuracy-style score (0.0-1.0)."""
+        if not self.trained:
+            raise RuntimeError("model must be fitted before scoring")
+        predictions = self.predict(X)
+        correct = sum(1 for p, t in zip(predictions, y) if p == t)
+        return correct / len(y) if y else 0.0
+
+
+class ThresholdClassifier(BaseModel):
+    """A toy classifier: predicts 1 when the single feature > threshold."""
+
+    def __init__(self, threshold: float = 0.5) -> None:
+        super().__init__("threshold_classifier")
+        self.threshold = threshold
+
+    def fit(self, X, y):
+        self.trained = True
+        return self
+
+    def predict(self, X):
+        return [1 if x > self.threshold else 0 for x in X]
+
+
+model = ThresholdClassifier(threshold=0.6)
+model.fit([0.1, 0.7], [0, 1])
+print("Score:", model.score([0.2, 0.9, 0.5], [0, 1, 0]))
+print("Trained:", model.trained, "| Name:", model.name)
+
+## CELL: md
+
+**Explanation.** The base defines the shared workflow (`score`, `trained` flag);
+the child implements only `fit`/`predict`. Any code written against `BaseModel`
+works with `ThresholdClassifier` — that polymorphism is what Notebook 08's
+pipeline classes rely on.
+
+### I. Common Mistakes
+
+- ❌ Forgetting `super().__init__()` in the child constructor.
+- ❌ Calling `super().__init__()` *after* using parent attributes.
+- ❌ Redefining everything in the child instead of reusing the parent.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create `Animal` (name, `eat()`) and `Dog(Animal)` adding `bark()`. Instantiate a
+Dog and call both methods.
+
+**Challenge exercise**
+
+Create `Point2D` (x, y, `distance_from_origin()` using `math.hypot`) and
+`Point3D(Point2D)` adding `z` and an overridden `distance_from_origin()` using
+`math.hypot(x, y, z)`. Call `super().distance_from_origin()` in the explanation.
+
+### K. Quick Review
+
+- Single inheritance: one child, one parent — simplest hierarchy.
+- `super().__init__(...)` initialises the parent part of the child.
+- Children reuse parent methods and add their own.
+- Lookups go child → parent → grandparent.
+- Base classes are great for shared workflows ("templates").
+
+---
+
+## 3.3 Multilevel Inheritance
+
+### A. Learning Objectives
+
+- Build chains: `Grandparent → Parent → Child`.
+- Trace method lookup through a chain.
+
+### B. Theory
+
+**Multilevel inheritance** is a chain of single inheritances: `C` inherits from `B`,
+which inherits from `A`. `C` gets everything from `A`, `B` and itself.
+
+```mermaid
+classDiagram
+    class Person
+    class Employee
+    class DataScientist
+    Person <|-- Employee
+    Employee <|-- DataScientist
+```
+
+Method lookup walks the chain from the bottom up until it finds a match.
+
+### E. Beginner Example
+
+## CELL: code
+
+class Grandparent:
+    """Level 1 of the chain."""
+
+    def __init__(self, family_name):
+        self.family_name = family_name
+
+    def origin(self):
+        return f"Family: {self.family_name}"
+
+
+class Parent(Grandparent):
+    """Level 2: inherits from Grandparent."""
+
+    def __init__(self, family_name, house):
+        super().__init__(family_name)
+        self.house = house
+
+    def home(self):
+        return f"Lives in {self.house}"
+
+
+class Child(Parent):
+    """Level 3: inherits from Parent (and thus Grandparent)."""
+
+    def __init__(self, family_name, house, toy):
+        super().__init__(family_name, house)
+        self.toy = toy
+
+    def play(self):
+        return f"Plays with {self.toy}"
+
+
+kid = Child("Khan", "Karachi", "a Rubik's cube")
+print(kid.origin())   # defined in Grandparent
+print(kid.home())     # defined in Parent
+print(kid.play())     # defined in Child
+
+## CELL: md
+
+**Explanation.** `Child` can call `origin()` even though it is defined two levels
+up. Each `__init__` hands the shared arguments to its parent via `super()`, so all
+three levels of attributes exist on the final object.
+
+### F. Intermediate Example — the chain in a domain you know
+
+## CELL: code
+
+class Report:
+    """Base report."""
+
+    def __init__(self, title):
+        self.title = title
+
+    def header(self):
+        return f"== {self.title} =="
+
+
+class TextReport(Report):
+    """Adds plain-text formatting."""
+
+    def __init__(self, title, width=40):
+        super().__init__(title)
+        self.width = width
+
+    def line(self, char="-"):
+        return char * self.width
+
+
+class GradesReport(TextReport):
+    """Adds grade-specific content on top of text formatting."""
+
+    def __init__(self, title, grades):
+        super().__init__(title)
+        self.grades = grades
+
+    def body(self):
+        return "\n".join(f"{name}: {grade}" for name, grade in self.grades.items())
+
+    def render(self):
+        return "\n".join([self.header(), self.line(), self.body(), self.line()])
+
+
+report = GradesReport("Final Grades", {"Ayesha": "A", "Bilal": "B+"})
+print(report.render())
+
+## CELL: md
+
+**Explanation.** `GradesReport` reuses `header()` from `Report` and `line()` from
+`TextReport` while adding its own `body()` and `render()`. Each level adds one
+concept: identity → formatting → content. That layering is the point of multilevel
+inheritance — but note it also adds coupling, so keep chains short.
+
+### G. Expert Example — when (not) to use multilevel inheritance
+
+## CELL: code
+
+# A realistic, *shallow* chain: base -> typed model.
+class BaseModel:
+    """Shared model interface."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.trained = False
+
+    def fit(self, X, y):
+        raise NotImplementedError
+
+    def predict(self, X):
+        raise NotImplementedError
+
+
+class LinearBase(BaseModel):
+    """Linear models: share the intercept/intercept-history behaviour."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.coefficients: list[float] = []
+
+    def _apply_linear(self, X: list[float], coefficients: list[float]) -> float:
+        """Dot product of features and coefficients."""
+        return sum(x * c for x, c in zip(X, coefficients))
+
+
+class SimpleLinearRegression(LinearBase):
+    """Single-feature linear regression: y = slope * x + intercept."""
+
+    def fit(self, X, y):
+        # closed-form: slope = cov(x, y)/var(x); intercept = mean(y) - slope*mean(x)
+        n = len(X)
+        mean_x = sum(X) / n
+        mean_y = sum(y) / n
+        numerator = sum((x - mean_x) * (yi - mean_y) for x, yi in zip(X, y))
+        denominator = sum((x - mean_x) ** 2 for x in X)
+        slope = numerator / denominator
+        intercept = mean_y - slope * mean_x
+        self.coefficients = [intercept, slope]
+        self.trained = True
+        return self
+
+    def predict(self, X):
+        if not self.trained:
+            raise RuntimeError("fit() first")
+        intercept, slope = self.coefficients
+        return [intercept + slope * x for x in X]
+
+
+data_x = [1, 2, 3, 4, 5]
+data_y = [2.1, 3.9, 6.1, 7.8, 10.2]
+model = SimpleLinearRegression("ols")
+model.fit(data_x, data_y)
+print("Coefficients [intercept, slope]:", [round(c, 3) for c in model.coefficients])
+print("Predictions for 6, 7:", [round(p, 2) for p in model.predict([6, 7])])
+
+## CELL: md
+
+**Explanation.** The chain is *two levels deep and meaningful*: `LinearBase` owns
+what all linear models share (coefficients, linear combination); `SimpleLinearRegression`
+owns the fitting algorithm. A third, fourth or fifth level would add little —
+prefer shallow hierarchies with clear responsibilities.
+
+### I. Common Mistakes
+
+- ❌ Building deep chains for the sake of "reuse" (fragile, hard to trace).
+- ❌ Forgetting that every level's `__init__` must forward arguments upward.
+- ❌ Assuming attributes "skip" levels — the chain initialises all levels via super().
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create `Animal → Mammal → Dog` where `Animal` has `name` + `eat()`, `Mammal` adds
+`warm_blooded = True` + `breathe_air()`, and `Dog` adds `bark()`. Call all methods.
+
+**Challenge exercise**
+
+Create `Shape → Polygon → Triangle` where `Shape` has `name`, `Polygon` stores
+`sides` (list of lengths) and computes `perimeter()`, and `Triangle` adds
+`area()` using Heron's formula (`s = p/2; sqrt(s(s-a)(s-b)(s-c))`). Print
+perimeter and area for a 3-4-5 triangle.
+
+### K. Quick Review
+
+- Multilevel inheritance is a chain: `A → B → C`.
+- Method lookup walks upward through the chain.
+- Every level's constructor should call `super().__init__()`.
+- Keep chains shallow — two or three levels is usually plenty.
+- Each level should add one clear responsibility.
+
+---
+
+## 3.4 Multiple Inheritance
+
+### A. Learning Objectives
+
+- Combine two (or more) parents in one class.
+- Explain Python's Method Resolution Order (MRO) and `super()` in diamonds.
+- Judge when multiple inheritance is worth the complexity.
+
+### B. Theory
+
+**Multiple inheritance** = a class inherits from more than one parent:
+
+```python
+class FlyingAnimal(Animal, Flyer):
+    ...
+```
+
+The hard question is: *which parent's method wins?* Python answers with the
+**MRO** (Method Resolution Order), a linear order computed by the C3 algorithm.
+You can inspect it with `ClassName.__mro__` or `help(ClassName)`.
+
+The tricky case is the **diamond**:
+
+```mermaid
+classDiagram
+    class A
+    class B
+    class C
+    class D
+    A <|-- B
+    A <|-- C
+    B <|-- D
+    C <|-- D
+```
+
+Python solves the diamond by calling `A.__init__` only **once** — `super()` follows
+the MRO cooperatively. That is why the standard advice is: **always use
+`super().__init__()` and keep signatures compatible.**
+
+### E. Beginner Example
+
+## CELL: code
+
+class Walker:
+    """One parent: walks."""
+
+    def move(self):
+        return "walking"
+
+
+class Swimmer:
+    """Another parent: swims."""
+
+    def move(self):
+        return "swimming"
+
+
+class Duck(Walker, Swimmer):
+    """A duck can do both -- but which move() wins?"""
+
+
+duck = Duck()
+print("Duck moves by:", duck.move())          # Walker comes first in the bases
+print("MRO:", [cls.__name__ for cls in Duck.__mro__])
+
+## CELL: md
+
+**Explanation.** `Duck(Walker, Swimmer)` puts `Walker` first, so `move()` resolves
+to `Walker.move()`. The MRO printout shows the full lookup order:
+`Duck → Walker → Swimmer → object`. **Order of bases matters.**
+
+### F. Intermediate Example — mixing capabilities (mixin pattern)
+
+## CELL: code
+
+class LogMixin:
+    """A mixin: adds logging capability to any class."""
+
+    def log(self, message):
+        print(f"[{self.__class__.__name__}] {message}")
+
+
+class MathOps:
+    """A class that needs logging."""
+
+    def __init__(self):
+        self.total = 0
+
+    def add(self, value):
+        self.total += value
+        return self.total
+
+
+class TrackedCalculator(LogMixin, MathOps):
+    """Calculator + logging, thanks to multiple inheritance."""
+
+
+calc = TrackedCalculator()
+calc.log("starting")
+calc.add(10)
+calc.add(5)
+calc.log(f"total is {calc.total}")
+
+## CELL: md
+
+**Explanation.** `LogMixin` is a small, focused "capability" class with no
+constructor. `TrackedCalculator` gains `log()` without duplicating code. This is
+the **mixin pattern** — the most valuable use of multiple inheritance. Mixins stay
+tiny, stateless and independent, which keeps MRO headaches away.
+
+### G. Expert Example — the diamond, handled cooperatively
+
+## CELL: code
+
+class Base:
+    """The top of the diamond."""
+
+    def __init__(self):
+        print("Base.__init__")
+        self.shared = 1
+
+
+class Left(Base):
+    """First branch."""
+
+    def __init__(self):
+        print("Left.__init__")
+        super().__init__()
+        self.left = "L"
+
+
+class Right(Base):
+    """Second branch."""
+
+    def __init__(self):
+        print("Right.__init__")
+        super().__init__()
+        self.right = "R"
+
+
+class Diamond(Left, Right):
+    """Joins both branches. Base.__init__ must run only ONCE."""
+
+    def __init__(self):
+        print("Diamond.__init__")
+        super().__init__()
+        self.diamond = "D"
+
+
+d = Diamond()
+print("\nAttributes:", d.__dict__)
+print("MRO:", [c.__name__ for c in Diamond.__mro__])
+
+## CELL: md
+
+**Explanation.** Watch the prints: `Base.__init__` runs **once**, not twice, even
+though both branches inherit from it. `super()` follows the MRO
+(`Diamond → Left → Right → Base → object`), so each class initialises its own part
+exactly once. This cooperative behaviour is why the C3 MRO exists — and why mixing
+parent signatures carelessly breaks it.
+
+### I. Common Mistakes
+
+- ❌ Forgetting that **base order** decides method precedence.
+- ❌ Using `ParentClass.__init__(self)` instead of `super().__init__()` in a diamond
+  — it bypasses the MRO and can initialise `Base` twice.
+- ❌ Giving parents incompatible constructor signatures in a diamond.
+- ❌ Using multiple inheritance where composition (Notebook 05) would be simpler.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create `CanFly` (method `fly()` → `"flying!"`) and `CanSwim` (method `swim()` →
+`"swimming!"`), then `Duck(CanFly, CanSwim)`. Call both methods and print the MRO.
+
+**Challenge exercise**
+
+Create the diamond `Base → A, B → C` where `Base.__init__` prints `"base"` and
+sets `self.seen = []`; `A.__init__` appends `"a"`, `B.__init__` appends `"b"`, and
+`C` uses `super().__init__()`. Print `c.seen` and explain the order.
+
+### K. Quick Review
+
+- Multiple inheritance = several parents in one class.
+- The MRO (C3) decides method precedence; base order matters.
+- `super()` in a diamond runs each class's init exactly once.
+- Mixins (tiny stateless capability classes) are the sane use of MI.
+- When in doubt, prefer composition.
+
+---
+
+## 3.5 Hierarchical Inheritance
+
+### A. Learning Objectives
+
+- Recognise the "one parent, many children" shape.
+- Use it to give different children a shared base.
+
+### B. Theory
+
+**Hierarchical inheritance** = one base class with several direct children.
+
+```mermaid
+classDiagram
+    class Model
+    class LinearRegression
+    class DecisionTree
+    class NeuralNetwork
+    Model <|-- LinearRegression
+    Model <|-- DecisionTree
+    Model <|-- NeuralNetwork
+```
+
+It is not a *new mechanism* — it is a *shape*: the same parent serves many children,
+each specialising in its own way. Every child still gets the shared parent code.
+
+### E. Beginner Example
+
+## CELL: code
+
+class Shape:
+    """One parent, three children."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def info(self):
+        return f"A {self.name}"
+
+
+class Circle(Shape):
+    def __init__(self, radius):
+        super().__init__("circle")
+        self.radius = radius
+
+    def area(self):
+        return 3.14 * self.radius ** 2
+
+
+class Rectangle(Shape):
+    def __init__(self, width, height):
+        super().__init__("rectangle")
+        self.width = width
+        self.height = height
+
+    def area(self):
+        return self.width * self.height
+
+
+class Triangle(Shape):
+    def __init__(self, base, height):
+        super().__init__("triangle")
+        self.base = base
+        self.height = height
+
+    def area(self):
+        return 0.5 * self.base * self.height
+
+
+shapes = [Circle(2), Rectangle(3, 4), Triangle(4, 5)]
+for shape in shapes:
+    print(f"{shape.info()} -> area {shape.area()}")
+
+## CELL: md
+
+**Explanation.** `Shape` is the shared parent; three siblings each implement their
+own `area()`. All of them can be handled in one loop because they share the parent
+type — a taste of polymorphism (Section 3.8).
+
+### F. Intermediate Example — hierarchical models in Data Science
+
+## CELL: code
+
+class Model:
+    """Parent: common interface for all models."""
+
+    def __init__(self, name):
+        self.name = name
+        self.fitted = False
+
+    def fit(self, X, y):
+        self.fitted = True
+        return self
+
+    def summary(self):
+        status = "fitted" if self.fitted else "not fitted"
+        return f"{self.name}: {status}"
+
+
+class LinearRegression(Model):
+    def fit(self, X, y):
+        super().fit(X, y)
+        n = len(X)
+        mean_x, mean_y = sum(X) / n, sum(y) / n
+        slope = sum((x - mean_x) * (yi - mean_y) for x, yi in zip(X, y)) / \
+                sum((x - mean_x) ** 2 for x in X)
+        self.coefficients = (mean_y - slope * mean_x, slope)
+        return self
+
+    def predict(self, x):
+        intercept, slope = self.coefficients
+        return intercept + slope * x
+
+
+class MajorityClassifier(Model):
+    """The simplest baseline: always predict the most common label."""
+
+    def fit(self, X, y):
+        super().fit(X, y)
+        self.most_common = max(set(y), key=y.count)
+        return self
+
+    def predict(self, x):
+        return self.most_common
+
+
+lr = LinearRegression("ols")
+lr.fit([1, 2, 3, 4], [2, 4, 6, 8])
+print(lr.summary(), "| predict(5):", lr.predict(5))
+
+maj = MajorityClassifier("baseline")
+maj.fit([1, 2, 3], ["yes", "yes", "no"])
+print(maj.summary(), "| predict(anything):", maj.predict(99))
+
+## CELL: md
+
+**Explanation.** Both children inherit `summary()` and the `fitted` flag from
+`Model`, while each implements its own `fit`/`predict`. A loop like
+`for m in [lr, maj]: print(m.summary())` works for both — the parent type is the
+shared contract.
+
+### G. Expert Example — hierarchy with a shared evaluation helper
+
+## CELL: code
+
+class Metric:
+    """Base metric: name + compute(). Children implement the formula."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def compute(self, y_true: list[float], y_pred: list[float]) -> float:
+        raise NotImplementedError
+
+    def evaluate(self, y_true: list[float], y_pred: list[float]) -> str:
+        """Shared reporting for every metric."""
+        value = self.compute(y_true, y_pred)
+        return f"{self.name}: {value:.4f}"
+
+
+class MeanSquaredError(Metric):
+    def __init__(self) -> None:
+        super().__init__("MSE")
+
+    def compute(self, y_true, y_pred):
+        n = len(y_true)
+        return sum((a - b) ** 2 for a, b in zip(y_true, y_pred)) / n
+
+
+class MeanAbsoluteError(Metric):
+    def __init__(self) -> None:
+        super().__init__("MAE")
+
+    def compute(self, y_true, y_pred):
+        n = len(y_true)
+        return sum(abs(a - b) for a, b in zip(y_true, y_pred)) / n
+
+
+class R2Score(Metric):
+    def __init__(self) -> None:
+        super().__init__("R2")
+
+    def compute(self, y_true, y_pred):
+        mean_y = sum(y_true) / len(y_true)
+        ss_res = sum((a - b) ** 2 for a, b in zip(y_true, y_pred))
+        ss_tot = sum((a - mean_y) ** 2 for a in y_true)
+        return 1 - ss_res / ss_tot if ss_tot else 0.0
+
+
+y_true = [3.0, -0.5, 2.0, 7.0]
+y_pred = [2.5, 0.0, 2.1, 7.8]
+
+metrics = [MeanSquaredError(), MeanAbsoluteError(), R2Score()]
+for metric in metrics:                 # one loop, three different formulas
+    print(metric.evaluate(y_true, y_pred))
+
+## CELL: md
+
+**Explanation.** `Metric` provides `evaluate()` — shared formatting — and each child
+implements only `compute()`. The loop treats every metric identically, which is the
+hierarchical shape paying off: add a fourth metric tomorrow and nothing else changes.
+
+### I. Common Mistakes
+
+- ❌ Duplicating parent logic in each child instead of inheriting it.
+- ❌ Forgetting `super().__init__()` when children have different `__init__` args.
+- ❌ Assuming siblings share *state* — they only share the parent's *code*.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create `Payment` (amount, `process()` returning a string) with children
+`CreditCard` and `Cash`. Each child's `process()` returns its own message.
+Process both in one loop.
+
+**Challenge exercise**
+
+Create `Evaluator` base with `name` and `score(y_true, y_pred)` (abstract). Add
+children `Accuracy` and `F1Score`-style classes: `Accuracy` returns the fraction
+of matching pairs; `PrecisionRecall` stores a threshold. Evaluate both on the same
+data in a single loop.
+
+### K. Quick Review
+
+- Hierarchical inheritance: one parent, many specialised children.
+- Shared code lives in the parent; children differ only where they must.
+- Siblings share the parent's *behaviour*, never each other's *state*.
+- One loop over the parent type works for every child (polymorphism).
+- It is a design shape, not a new mechanism.
+
+---
+
+## 3.6 Method Overriding
+
+### A. Learning Objectives
+
+- Replace a parent method with a child version of the same name.
+- Call the parent's version from the override with `super()`.
+- Keep overridden signatures compatible (Liskov, Notebook 06).
+
+### B. Theory
+
+**Method overriding** = a subclass redefines a method it inherited, so calls on the
+child use the *child's* version. Python resolves at runtime, by the object's actual
+type (this is the mechanism behind polymorphism).
+
+Rules of thumb:
+
+1. Same name; usually the same parameters.
+2. Call `super().method(...)` when the child wants the parent's behaviour *plus* its own.
+3. A child can *fully replace* the parent's logic by not calling `super()`.
+
+### E. Beginner Example
+
+## CELL: code
+
+class Animal:
+    def __init__(self, name):
+        self.name = name
+
+    def speak(self):
+        return "Some generic animal sound"
+
+
+class Dog(Animal):
+    def speak(self):                     # override!
+        return "Woof!"
+
+
+class Cat(Animal):
+    def speak(self):                     # override!
+        return "Meow!"
+
+
+animals = [Animal("creature"), Dog("Rex"), Cat("Luna")]
+for animal in animals:
+    # Same method name, different result -- decided by the object's type
+    print(animal.name, "says:", animal.speak())
+
+## CELL: md
+
+**Explanation.** All three objects have a `speak()` method, but each returns its own
+sound. Python looks up `speak` on the *actual class* of each object — `Dog` and
+`Cat` win over `Animal`. This runtime dispatch is the essence of polymorphism.
+
+### F. Intermediate Example — override that extends the parent
+
+## CELL: code
+
+class Report:
+    """A base report."""
+
+    def __init__(self, title):
+        self.title = title
+
+    def render(self):
+        return f"== {self.title} =="
+
+
+class DecoratedReport(Report):
+    """A report that adds a line and a footer around the parent's content."""
+
+    def __init__(self, title, decorator="-"):
+        super().__init__(title)
+        self.decorator = decorator
+
+    def render(self):                     # override that EXTENDS
+        base = super().render()           # reuse the parent's rendering
+        line = self.decorator * 30
+        return f"{line}\n{base}\n{line}"
+
+
+plain = Report("Results")
+decorated = DecoratedReport("Results", "=")
+
+print("Plain:")
+print(plain.render())
+print("\nDecorated:")
+print(decorated.render())
+
+## CELL: md
+
+**Explanation.** `DecoratedReport.render()` calls `super().render()` to get the
+parent's text, then wraps it. The child reuses the parent's logic instead of
+duplicating it — if the parent's format changes, the child follows automatically.
+
+### G. Expert Example — overriding with validation and Liskov in mind
+
+## CELL: code
+
+class BankAccount:
+    """Base account."""
+
+    def __init__(self, owner: str, balance: float = 0.0) -> None:
+        self.owner = owner
+        self.balance = balance
+
+    def withdraw(self, amount: float) -> float:
+        """Remove money; returns the new balance."""
+        if amount <= 0:
+            raise ValueError("amount must be positive")
+        if amount > self.balance:
+            raise ValueError("insufficient funds")
+        self.balance -= amount
+        return self.balance
+
+
+class OverdraftAccount(BankAccount):
+    """An account that may go negative up to a limit.
+
+    The override keeps the same signature (Liskov-friendly) and adds a rule:
+    balance may dip to -limit but never below.
+    """
+
+    def __init__(self, owner: str, balance: float = 0.0, limit: float = 100.0) -> None:
+        super().__init__(owner, balance)
+        self.limit = limit
+
+    def withdraw(self, amount: float) -> float:
+        if amount <= 0:
+            raise ValueError("amount must be positive")
+        if amount > self.balance + self.limit:
+            raise ValueError("exceeds overdraft limit")
+        self.balance -= amount
+        return self.balance
+
+
+acc = BankAccount("Ayesha", 50.0)
+over = OverdraftAccount("Bilal", 50.0, limit=100.0)
+
+print("Base  :", acc.withdraw(40))          # ok
+print("Over  :", over.withdraw(120))        # allowed: 50 + 100 limit
+
+try:
+    acc.withdraw(100)                        # base refuses
+except ValueError as error:
+    print("Base refuses:", error)
+
+## CELL: md
+
+**Explanation.** The override keeps the same method signature — callers of
+`BankAccount` can safely use `OverdraftAccount` (this is the Liskov Substitution
+Principle, Notebook 06). The child *tightens or relaxes rules* but never changes
+the contract: withdraw an amount, get back the new balance, raise `ValueError` on
+refusal.
+
+### I. Common Mistakes
+
+- ❌ Changing the signature when overriding (breaks polymorphism and Liskov).
+- ❌ Forgetting `super().method()` when the parent's logic is still needed.
+- ❌ Accidentally overriding due to a typo (`render` vs `rendr`).
+- ❌ Overriding `__init__` without calling `super().__init__()` and losing parent attributes.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create `Shape` with `area()` returning `0` and `Circle(Shape)` overriding `area()`.
+Call `area()` on both and show the override wins.
+
+**Challenge exercise**
+
+Create `SalaryEmployee` with `monthly_pay()` and `BonusEmployee(SalaryEmployee)`
+overriding `monthly_pay()` to add a bonus. Use `super().monthly_pay()` inside.
+Print both monthly pays.
+
+### K. Quick Review
+
+- Overriding = same name, child version wins at runtime.
+- Call `super().method()` to extend instead of replace.
+- Keep signatures compatible so callers keep working.
+- Overriding is the mechanism behind polymorphism.
+- A typo can silently create a "new" method — rename carefully.
+
+---
+
+## 3.7 `super()`
+
+### A. Learning Objectives
+
+- Use `super()` to call parent methods from a subclass.
+- Explain that `super()` follows the MRO, not just the "direct parent".
+- Use `super()` in `__init__`, in overrides, and in class methods.
+
+### B. Theory
+
+`super()` returns a proxy that forwards calls **along the MRO**. In the common
+single-inheritance case, `super().method()` ≈ "call the parent's version". In
+multiple inheritance, it cooperatively walks the whole chain — which is exactly
+what makes diamonds safe.
+
+```python
+class Child(Parent):
+    def __init__(self, ...):
+        super().__init__(...)   # Parent's (or next-in-MRO's) __init__
+```
+
+### E. Beginner Example
+
+## CELL: code
+
+class Person:
+    def __init__(self, name, age):
+        self.name = name
+        self.age = age
+
+    def greet(self):
+        return f"Hello, I am {self.name}"
+
+
+class Student(Person):
+    def __init__(self, name, age, major):
+        super().__init__(name, age)   # hand the shared args to Person
+        self.major = major
+
+    def greet(self):
+        base = super().greet()        # reuse Person's greeting
+        return f"{base} and I study {self.major}"
+
+
+s = Student("Ayesha", 20, "Data Science")
+print(s.greet())
+
+## CELL: md
+
+**Explanation.** `super()` in `Student.__init__` runs `Person.__init__`, so `name`
+and `age` get set. `super().greet()` in the override fetches the parent's greeting
+text and the child appends to it. `super()` is how children reuse their parents.
+
+### F. Intermediate Example — super() in class methods and properties
+
+## CELL: code
+
+class BaseConfig:
+    """A configuration with an alternative constructor."""
+
+    def __init__(self, name):
+        self.name = name
+
+    @classmethod
+    def from_pairs(cls, pairs):
+        """Build a config from a dict of settings."""
+        return cls(pairs["name"])
+
+    @property
+    def label(self):
+        return f"config:{self.name}"
+
+
+class MLConfig(BaseConfig):
+    def __init__(self, name, learning_rate=0.01):
+        super().__init__(name)
+        self.learning_rate = learning_rate
+
+    @classmethod
+    def from_pairs(cls, pairs):
+        cfg = super().from_pairs(pairs)          # parent builds the base part
+        cfg.learning_rate = pairs.get("learning_rate", 0.01)
+        return cfg
+
+    @property
+    def label(self):
+        return f"{super().label} (lr={self.learning_rate})"
+
+
+cfg = MLConfig.from_pairs({"name": "logreg", "learning_rate": 0.05})
+print(cfg.label)
+
+## CELL: md
+
+**Explanation.** `super()` works inside class methods and properties too.
+`MLConfig.from_pairs` calls the parent's class method via `super()` — which, thanks
+to `cls`, still builds an `MLConfig` — then adds its own field. This is how
+alternative constructors stay inherited (recall Notebook 02, Section 2.3).
+
+### G. Expert Example — super() through a diamond, again but with args
+
+## CELL: code
+
+class Base:
+    """Top of a diamond. Accepts a shared kwarg."""
+
+    def __init__(self, **kwargs):
+        self.id = kwargs.pop("id", None)
+        print(f"Base.__init__ (id={self.id})")
+
+
+class Left(Base):
+    def __init__(self, **kwargs):
+        print("Left.__init__")
+        super().__init__(**kwargs)
+        self.left = kwargs.pop("left", "L")
+
+
+class Right(Base):
+    def __init__(self, **kwargs):
+        print("Right.__init__")
+        super().__init__(**kwargs)
+        self.right = kwargs.pop("right", "R")
+
+
+class Combo(Left, Right):
+    def __init__(self, **kwargs):
+        print("Combo.__init__")
+        super().__init__(**kwargs)
+
+
+obj = Combo(id=7, left="left-value", right="right-value")
+print("Final attributes:", obj.__dict__)
+
+## CELL: md
+
+**Explanation.** Each `__init__` accepts `**kwargs`, pops what it owns, and forwards
+the rest with `super().__init__(**kwargs)`. The MRO chain
+(`Combo → Left → Right → Base`) runs each init once; each class takes only its own
+keys. This cooperative pattern is how real multi-parent classes stay sane.
+
+### I. Common Mistakes
+
+- ❌ Calling `Parent.__init__(self)` instead of `super().__init__()` — breaks MRO
+  cooperation in diamonds.
+- ❌ Calling `super()` with arguments in modern Python (`super(Child, self)`) — the
+  zero-argument form is the norm.
+- ❌ Using `super()` outside a class body or method (needs a class context).
+- ❌ Forgetting that `super()` returns a proxy — call `super().method()`.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create `Vehicle.__init__(self, brand)` and `Car(Vehicle)` with
+`__init__(self, brand, doors)` calling `super().__init__(brand)`. Print all attributes.
+
+**Challenge exercise**
+
+Write the `Base/Left/Right/Combo` diamond from the expert example but make each
+class *print its own name when initialised*, then explain the printed order using
+the MRO.
+
+### K. Quick Review
+
+- `super()` calls the next class in the MRO — usually the parent.
+- Use it in `__init__`, overrides, class methods and properties.
+- Cooperative `**kwargs` makes diamonds safe and each init runs once.
+- Zero-argument `super()` is the modern standard.
+- Think of `super()` as "the rest of the chain", not just "my direct parent".
+
+---
+
+## 3.8 Polymorphism
+
+### A. Learning Objectives
+
+- Define polymorphism: one interface, many implementations.
+- Write functions that work on any object exposing the needed methods.
+- Combine polymorphism with inheritance for flexible code.
+
+### B. Theory
+
+**Polymorphism** (Greek: "many forms") means the *same call* behaves differently
+depending on the object it is made on. `shape.area()` returns a circle's area for
+a `Circle` and a rectangle's area for a `Rectangle` — one method name, many forms.
+
+Two flavours:
+
+1. **Inheritance-based** — a base class defines the interface; subclasses override it.
+2. **Duck typing** (Section 3.9) — any object with the right methods works, whether
+   or not it shares a base class.
+
+### E. Beginner Example
+
+## CELL: code
+
+class Bird:
+    def sound(self):
+        return "chirp chirp"
+
+
+class Piano:
+    def sound(self):
+        return "plink plonk"
+
+
+class Radio:
+    def sound(self):
+        return "news broadcast"
+
+
+def announce(thing):
+    """One function that works for ANY object with a sound() method."""
+    print(f"It goes: {thing.sound()}")
+
+
+for thing in [Bird(), Piano(), Radio()]:
+    announce(thing)
+
+## CELL: md
+
+**Explanation.** `announce()` does not care what `thing` *is* — it only calls
+`thing.sound()`. Each object answers in its own way. That is polymorphism: the same
+function, different behaviours, zero type checks.
+
+### F. Intermediate Example — polymorphic model evaluation
+
+## CELL: code
+
+class Model:
+    def __init__(self, name):
+        self.name = name
+
+    def predict(self, X):
+        raise NotImplementedError
+
+
+class ThresholdModel(Model):
+    """Predict 1 when the feature exceeds a threshold."""
+
+    def __init__(self, threshold=0.5):
+        super().__init__("threshold")
+        self.threshold = threshold
+
+    def predict(self, X):
+        return [1 if x > self.threshold else 0 for x in X]
+
+
+class MeanModel(Model):
+    """Predict the mean of the training labels for everything."""
+
+    def __init__(self):
+        super().__init__("mean_predictor")
+        self.mean = 0.0
+
+    def fit(self, y):
+        self.mean = sum(y) / len(y)
+        return self
+
+    def predict(self, X):
+        return [self.mean for _ in X]
+
+
+def evaluate_models(models, X, y_true):
+    """Polymorphic evaluation: works for any object with predict()."""
+    for model in models:
+        y_pred = model.predict(X)
+        errors = [abs(p - t) for p, t in zip(y_pred, y_true)]
+        print(f"{model.name}: mean abs error = {sum(errors)/len(errors):.3f}")
+
+
+X = [1, 2, 3, 4, 5]
+y_true = [1.0, 2.0, 3.0, 4.5, 6.0]
+
+evaluate_models(
+    [ThresholdModel(2.5), MeanModel().fit(y_true)],
+    X, y_true,
+)
+
+## CELL: md
+
+**Explanation.** `evaluate_models` accepts any objects with a `predict` method —
+even though the two models use completely different algorithms. Adding a new model
+class requires **zero changes** to the evaluation function. This is the payoff of
+polymorphic design, and it is exactly how Notebook 08's pipeline will work.
+
+### G. Expert Example — polymorphism + hierarchy in a report system
+
+## CELL: code
+
+class Exporter:
+    """Base exporter: every format shares the same interface."""
+
+    def __init__(self, data: dict[str, float]) -> None:
+        self.data = data
+
+    def export(self) -> str:
+        raise NotImplementedError
+
+
+class CsvExporter(Exporter):
+    def export(self) -> str:
+        lines = ["metric,value"]
+        lines += [f"{k},{v}" for k, v in self.data.items()]
+        return "\n".join(lines)
+
+
+class MarkdownExporter(Exporter):
+    def export(self) -> str:
+        rows = "\n".join(f"| {k} | {v} |" for k, v in self.data.items())
+        return f"| metric | value |\n|--------|-------|\n{rows}"
+
+
+class JsonExporter(Exporter):
+    def export(self) -> str:
+        import json
+        return json.dumps(self.data, indent=2)
+
+
+data = {"accuracy": 0.92, "f1": 0.88, "mse": 0.13}
+
+# One loop, three formats -- add a fourth exporter and nothing else changes.
+for exporter in [CsvExporter(data), MarkdownExporter(data), JsonExporter(data)]:
+    print(exporter.export())
+    print("-" * 30)
+
+## CELL: md
+
+**Explanation.** All exporters share the `export()` interface. A function like
+`save_report(exporter, path)` would accept any of them. This "open for extension,
+closed for modification" property is the Open/Closed principle from SOLID
+(Notebook 06) — polymorphism is its engine.
+
+### I. Common Mistakes
+
+- ❌ Writing `if type(obj) == Circle: ... elif type(obj) == Square:` instead of
+  calling the polymorphic method.
+- ❌ Forgetting that a subclass *must* implement the interface for polymorphism to work.
+- ❌ Assuming polymorphism requires inheritance (duck typing says otherwise).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create `Triangle` and `Square` classes, each with `area()`, plus a function
+`total_area(shapes)` that sums `shape.area()` over a list. Show it works for a mix.
+
+**Challenge exercise**
+
+Create a `TextCleaner`, `NumberNormalizer` and `DateFormatter`, each with a
+`transform(value)` method. Write a `pipeline(values, transforms)` function that
+applies every transform in order, polymorphically, and test it.
+
+### K. Quick Review
+
+- Polymorphism: same call, many behaviours.
+- Write functions against *interfaces* (methods), not concrete types.
+- Inheritance-based polymorphism starts with a shared base class.
+- Adding a new class with the same methods needs no changes elsewhere.
+- Avoid `type()` checks — let the objects decide.
+
+---
+
+## 3.9 Duck Typing
+
+### A. Learning Objectives
+
+- State the duck-typing principle: "if it walks like a duck...".
+- Write code that works with any object exposing the right methods.
+- Contrast duck typing with inheritance-based polymorphism.
+
+### B. Theory
+
+> "If it walks like a duck and quacks like a duck, then it must be a duck."
+
+Python does not require an object to inherit from a certain class — it only needs
+to provide the attributes/methods you call. This is **duck typing**, and it makes
+polymorphism even looser: a `Duck` (class A) and a `ToyDuck` (class B) can both be
+passed to `make_it_quack(thing)` if both have `quack()`.
+
+```python
+def make_it_quack(thing):
+    thing.quack()   # we never check the type
+```
+
+| Approach | Requirement | Typical check |
+|----------|-------------|---------------|
+| Inheritance | `isinstance(x, Base)` | enforced by hierarchy |
+| Duck typing | `x.quack()` works | none at all |
+| Protocol (Notebook 05) | structural contract | `isinstance` against a `Protocol` |
+
+### E. Beginner Example
+
+## CELL: code
+
+class Duck:
+    def quack(self):
+        return "Quack!"
+
+
+class Person:
+    def quack(self):
+        return "I can imitate a duck!"
+
+
+class Robot:
+    def quack(self):
+        return "BEEP QUACK BEEP"
+
+
+def duck_test(thing):
+    """This function does not care what `thing` is -- only that it quacks."""
+    return f"{type(thing).__name__}: {thing.quack()}"
+
+
+for thing in [Duck(), Person(), Robot()]:
+    print(duck_test(thing))
+
+## CELL: md
+
+**Explanation.** `Duck`, `Person` and `Robot` share **no** base class. `duck_test`
+works for all three simply because each has a `quack()` method. Python never checks
+the type — it just calls the method.
+
+### F. Intermediate Example — duck typing in a data pipeline
+
+## CELL: code
+
+class Cleaner:
+    """A duck-typed transform: any object with transform() fits."""
+
+    def transform(self, values):
+        return [v for v in values if v is not None]
+
+
+class Scaler:
+    def transform(self, values):
+        values = [v for v in values if v is not None]
+        lo, hi = min(values), max(values)
+        if lo == hi:
+            return [0.0] * len(values)
+        return [(v - lo) / (hi - lo) for v in values]
+
+
+class Logger:
+    def transform(self, values):
+        print(f"  [logger] passing {len(values)} values through")
+        return values
+
+
+def run_pipeline(steps, raw_values):
+    """Apply any number of duck-typed transform steps in order."""
+    current = raw_values
+    for step in steps:
+        current = step.transform(current)   # we only rely on transform()
+    return current
+
+
+raw = [1, None, 3, 2, 5]
+result = run_pipeline([Logger(), Cleaner(), Logger(), Scaler(), Logger()], raw)
+print("Final:", result)
+
+## CELL: md
+
+**Explanation.** `run_pipeline` only ever calls `.transform(values)`. Cleaner,
+Scaler and Logger have nothing in common except that method — and that is enough.
+This is precisely how Notebook 08 builds its `DataPipeline`: steps are duck-typed.
+
+### G. Expert Example — duck typing with graceful failure
+
+## CELL: code
+
+class DuckTypeChecker:
+    """Helper to check duck-typed capabilities without importing types."""
+
+    @staticmethod
+    def has_method(obj, name: str) -> bool:
+        return callable(getattr(obj, name, None))
+
+
+class Runner:
+    """Runs any job that supports run(); optional support for cancel()."""
+
+    def __init__(self, job) -> None:
+        self.job = job
+
+    def execute(self) -> str:
+        if not DuckTypeChecker.has_method(self.job, "run"):
+            raise TypeError(f"{type(self.job).__name__} has no run() method")
+        return self.job.run()
+
+    def cancel_if_possible(self) -> str:
+        """Cancel only when the duck-typed method exists."""
+        if DuckTypeChecker.has_method(self.job, "cancel"):
+            return self.job.cancel()
+        return "no cancel support"
+
+
+class TrainingJob:
+    def run(self):
+        return "training 10 epochs"
+
+
+class InferenceJob:
+    def run(self):
+        return "inference on 500 rows"
+
+    def cancel(self):
+        return "inference cancelled"
+
+
+for job in [TrainingJob(), InferenceJob()]:
+    runner = Runner(job)
+    print(runner.execute(), "|", runner.cancel_if_possible())
+
+try:
+    Runner("just a string").execute()
+except TypeError as error:
+    print("TypeError:", error)
+
+## CELL: md
+
+**Explanation.** The runner asks *"do you have the method?"* (`hasattr` +
+`callable`) instead of *"what is your type?"*. Optional capabilities (`cancel`)
+are detected the same way. This is duck typing in production: capability checks,
+graceful degradation, and clear errors when a required method is missing.
+
+### I. Common Mistakes
+
+- ❌ Doing `type(obj) is X` checks everywhere — duck typing is usually cleaner.
+- ❌ Assuming `hasattr(obj, "method")` guarantees it is callable (use `callable`).
+- ❌ Forgetting that duck typing failures surface as `AttributeError` — catch or
+  guard them where a clear message matters.
+- ❌ Over-engineering: a `Protocol` (Notebook 05) helps only when the contract is large.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create `Circle`, `Square` and `Trapezoid` with `area()` methods (no shared base
+class) and a function `total_area(shapes)` that sums them.
+
+**Challenge exercise**
+
+Write a `summarize(iterable)` function that works with **any** iterable exposing
+`len()` and iteration — test it on a list, a tuple, a set, a string and a dict.
+Explain why each works (or fails).
+
+### K. Quick Review
+
+- Duck typing: the object only needs the right methods.
+- No base class required for polymorphism.
+- Use `hasattr`/`callable` for optional capabilities.
+- Fail loudly with a clear `TypeError` when a required method is missing.
+- Combined with inheritance, duck typing gives you maximum flexibility.
+
+---
+
+## 🏁 End of Notebook 03 — Summary & Exercise Solutions
+
+### What you learned
+
+- Inheritance: "is-a" reuse, all four shapes (single, multilevel, multiple, hierarchical).
+- Method overriding and the Liskov-friendly habit of keeping signatures.
+- `super()` and cooperative MRO in diamonds.
+- Polymorphism: one interface, many implementations.
+- Duck typing: behaviour over type.
+
+### Solutions to exercises
+
+> Try the exercises first! Solutions are here only for checking.
+
+**3.1 — Beginner: `Vehicle`**
+
+## CELL: code
+
+class Vehicle:
+    def __init__(self, brand):
+        self.brand = brand
+
+    def honk(self):
+        return "Beep!"
+
+
+class Car(Vehicle):
+    def drive(self):
+        return f"{self.brand} is driving"
+
+
+class Bicycle(Vehicle):
+    def ring_bell(self):
+        return "Ring ring!"
+
+
+car = Car("Toyota")
+bike = Bicycle("Giant")
+print(car.honk(), car.drive())
+print(bike.honk(), bike.ring_bell())
+print(isinstance(car, Vehicle), issubclass(Bicycle, Vehicle))
+
+## CELL: md
+
+**3.1 — Challenge: `Employee`/`Manager`**
+
+## CELL: code
+
+class Employee:
+    def __init__(self, name, salary):
+        self.name = name
+        self.salary = salary
+
+    def annual_bonus(self):
+        return self.salary * 0.10
+
+
+class Manager(Employee):
+    def __init__(self, name, salary):
+        super().__init__(name, salary)
+        self.direct_reports = []
+
+    def annual_bonus(self):
+        return self.salary * 0.20
+
+
+e = Employee("Ayesha", 60_000)
+m = Manager("Bilal", 90_000)
+print(e.name, e.annual_bonus())   # 6000.0
+print(m.name, m.annual_bonus())   # 18000.0
+
+## CELL: md
+
+**3.2 — Beginner: `Dog` extends `Animal`**
+
+## CELL: code
+
+class Animal:
+    def __init__(self, name):
+        self.name = name
+
+    def eat(self):
+        return f"{self.name} is eating"
+
+
+class Dog(Animal):
+    def bark(self):
+        return "Woof!"
+
+
+d = Dog("Rex")
+print(d.eat(), d.bark())
+
+## CELL: md
+
+**3.2 — Challenge: `Point3D`**
+
+## CELL: code
+
+import math
+
+class Point2D:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+    def distance_from_origin(self):
+        return math.hypot(self.x, self.y)
+
+
+class Point3D(Point2D):
+    def __init__(self, x, y, z):
+        super().__init__(x, y)
+        self.z = z
+
+    def distance_from_origin(self):
+        # math.hypot accepts any number of arguments
+        return math.hypot(self.x, self.y, self.z)
+
+
+print(round(Point2D(3, 4).distance_from_origin(), 2))   # 5.0
+print(round(Point3D(1, 2, 2).distance_from_origin(), 2))# 3.0
+
+## CELL: md
+
+**3.3 — Beginner: `Animal → Mammal → Dog`**
+
+## CELL: code
+
+class Animal:
+    def __init__(self, name):
+        self.name = name
+
+    def eat(self):
+        return f"{self.name} eats food"
+
+
+class Mammal(Animal):
+    warm_blooded = True
+
+    def breathe_air(self):
+        return "breathing air"
+
+
+class Dog(Mammal):
+    def bark(self):
+        return "Woof!"
+
+
+d = Dog("Rex")
+print(d.eat(), d.breathe_air(), d.bark(), d.warm_blooded)
+
+## CELL: md
+
+**3.3 — Challenge: `Triangle` with Heron's formula**
+
+## CELL: code
+
+import math
+
+class Shape:
+    def __init__(self, name):
+        self.name = name
+
+
+class Polygon(Shape):
+    def __init__(self, name, sides):
+        super().__init__(name)
+        self.sides = sides
+
+    def perimeter(self):
+        return sum(self.sides)
+
+
+class Triangle(Polygon):
+    def __init__(self, sides):
+        super().__init__("triangle", sides)
+
+    def area(self):
+        s = self.perimeter() / 2
+        a, b, c = self.sides
+        return math.sqrt(s * (s - a) * (s - b) * (s - c))
+
+
+t = Triangle([3, 4, 5])
+print("perimeter:", t.perimeter())   # 12
+print("area:", t.area())             # 6.0
+
+## CELL: md
+
+**3.4 — Beginner: `Duck(CanFly, CanSwim)`**
+
+## CELL: code
+
+class CanFly:
+    def fly(self):
+        return "flying!"
+
+
+class CanSwim:
+    def swim(self):
+        return "swimming!"
+
+
+class Duck(CanFly, CanSwim):
+    pass
+
+
+duck = Duck()
+print(duck.fly(), duck.swim())
+print([c.__name__ for c in Duck.__mro__])
+
+## CELL: md
+
+**3.4 — Challenge: cooperative diamond**
+
+## CELL: code
+
+class Base:
+    def __init__(self):
+        self.seen = []
+
+
+class A(Base):
+    def __init__(self):
+        super().__init__()
+        self.seen.append("a")
+
+
+class B(Base):
+    def __init__(self):
+        super().__init__()
+        self.seen.append("b")
+
+
+class C(A, B):
+    def __init__(self):
+        super().__init__()
+        self.seen.append("c")
+
+
+c = C()
+# Base.__init__ runs once (creating seen), then A, then B, then C append.
+print(c.seen)   # ['a', 'b', 'c']
+
+## CELL: md
+
+**3.5 — Beginner: polymorphic `Payment`**
+
+## CELL: code
+
+class Payment:
+    def __init__(self, amount):
+        self.amount = amount
+
+    def process(self):
+        return "processing payment"
+
+
+class CreditCard(Payment):
+    def process(self):
+        return f"charging {self.amount} to credit card"
+
+
+class Cash(Payment):
+    def process(self):
+        return f"collecting {self.amount} in cash"
+
+
+for payment in [CreditCard(100), Cash(50)]:
+    print(payment.process())
+
+## CELL: md
+
+**3.5 — Challenge: `Evaluator` family**
+
+## CELL: code
+
+class Evaluator:
+    def __init__(self, name):
+        self.name = name
+
+    def score(self, y_true, y_pred):
+        raise NotImplementedError
+
+
+class Accuracy(Evaluator):
+    def __init__(self):
+        super().__init__("accuracy")
+
+    def score(self, y_true, y_pred):
+        correct = sum(1 for a, b in zip(y_true, y_pred) if a == b)
+        return correct / len(y_true)
+
+
+class PrecisionRecall(Evaluator):
+    def __init__(self, threshold=0.5):
+        super().__init__("precision_recall")
+        self.threshold = threshold
+
+    def score(self, y_true, y_pred):
+        tp = sum(1 for a, b in zip(y_true, y_pred) if a == b == 1)
+        fp = sum(1 for a, b in zip(y_true, y_pred) if a == 0 and b == 1)
+        fn = sum(1 for a, b in zip(y_true, y_pred) if a == 1 and b == 0)
+        precision = tp / (tp + fp) if tp + fp else 0.0
+        recall = tp / (tp + fn) if tp + fn else 0.0
+        return {"precision": precision, "recall": recall}
+
+
+y_true = [1, 0, 1, 1, 0]
+y_pred = [1, 0, 1, 0, 0]
+for evaluator in [Accuracy(), PrecisionRecall()]:
+    print(evaluator.name, "->", evaluator.score(y_true, y_pred))
+
+## CELL: md
+
+**3.6 — Beginner: `Circle` overrides `Shape.area`**
+
+## CELL: code
+
+import math
+
+class Shape:
+    def area(self):
+        return 0
+
+
+class Circle(Shape):
+    def __init__(self, radius):
+        self.radius = radius
+
+    def area(self):
+        return math.pi * self.radius ** 2
+
+
+print(Shape().area())              # 0
+print(round(Circle(2).area(), 2))  # 12.57 (override wins)
+
+## CELL: md
+
+**3.6 — Challenge: `BonusEmployee`**
+
+## CELL: code
+
+class SalaryEmployee:
+    def __init__(self, name, base):
+        self.name = name
+        self.base = base
+
+    def monthly_pay(self):
+        return self.base
+
+
+class BonusEmployee(SalaryEmployee):
+    def __init__(self, name, base, bonus):
+        super().__init__(name, base)
+        self.bonus = bonus
+
+    def monthly_pay(self):
+        return super().monthly_pay() + self.bonus
+
+
+print(SalaryEmployee("Ayesha", 50_000).monthly_pay())   # 50000
+print(BonusEmployee("Bilal", 50_000, 10_000).monthly_pay())  # 60000
+
+## CELL: md
+
+**3.7 — Beginner: `Car(Vehicle)` with super init**
+
+## CELL: code
+
+class Vehicle:
+    def __init__(self, brand):
+        self.brand = brand
+
+
+class Car(Vehicle):
+    def __init__(self, brand, doors):
+        super().__init__(brand)
+        self.doors = doors
+
+
+car = Car("Toyota", 4)
+print(car.brand, car.doors)
+
+## CELL: md
+
+**3.7 — Challenge: tracing the diamond order**
+
+## CELL: code
+
+class Base:
+    def __init__(self):
+        print("Base")
+
+
+class Left(Base):
+    def __init__(self):
+        print("Left")
+        super().__init__()
+
+
+class Right(Base):
+    def __init__(self):
+        print("Right")
+        super().__init__()
+
+
+class Combo(Left, Right):
+    def __init__(self):
+        print("Combo")
+        super().__init__()
+
+
+Combo()   # prints Combo, Left, Right, Base (MRO order)
+
+## CELL: md
+
+**3.8 — Beginner: `total_area`**
+
+## CELL: code
+
+class Triangle:
+    def __init__(self, base, height):
+        self.base = base
+        self.height = height
+
+    def area(self):
+        return 0.5 * self.base * self.height
+
+
+class Square:
+    def __init__(self, side):
+        self.side = side
+
+    def area(self):
+        return self.side ** 2
+
+
+def total_area(shapes):
+    return sum(shape.area() for shape in shapes)
+
+
+print(total_area([Triangle(4, 5), Square(3)]))   # 19.0
+
+## CELL: md
+
+**3.8 — Challenge: polymorphic transform pipeline**
+
+## CELL: code
+
+class TextCleaner:
+    def transform(self, value):
+        return str(value).strip().lower()
+
+
+class NumberNormalizer:
+    def transform(self, value):
+        """Convert numeric strings to int; leave non-numeric values as-is."""
+        try:
+            return int(value)
+        except (ValueError, TypeError):
+            return value
+
+
+class DateFormatter:
+    def transform(self, value):
+        return str(value).replace("-", "/")
+
+
+
+def pipeline(values, transforms):
+    result = []
+    for value in values:
+        for transform in transforms:
+            value = transform.transform(value)
+        result.append(value)
+    return result
+
+
+print(pipeline([" 42 ", "007", "2026-08-14"],
+               [TextCleaner(), DateFormatter(), NumberNormalizer()]))
+
+## CELL: md
+
+**3.9 — Beginner: duck-typed `total_area`**
+
+## CELL: code
+
+import math
+
+class Circle:
+    def __init__(self, radius):
+        self.radius = radius
+
+    def area(self):
+        return math.pi * self.radius ** 2
+
+
+class Square:
+    def __init__(self, side):
+        self.side = side
+
+    def area(self):
+        return self.side ** 2
+
+
+class Trapezoid:
+    def __init__(self, a, b, h):
+        self.a, self.b, self.h = a, b, h
+
+    def area(self):
+        return (self.a + self.b) * self.h / 2
+
+
+def total_area(shapes):
+    return sum(shape.area() for shape in shapes)
+
+
+print(round(total_area([Circle(1), Square(2), Trapezoid(3, 5, 4)]), 2))  # ≈19.14
+
+## CELL: md
+
+**3.9 — Challenge: duck-typed `summarize`**
+
+## CELL: code
+
+def summarize(iterable):
+    """Works with anything that supports len() and iteration."""
+    total = 0
+    count = 0
+    for item in iterable:
+        total += 1
+        count += 1
+    return {"length": len(iterable), "items_seen": count, "first": next(iter(iterable), None)}
+
+
+print(summarize([10, 20, 30]))          # list
+print(summarize((1, 2)))                # tuple
+print(summarize({5, 6, 7}))             # set
+print(summarize("hello"))               # string
+print(summarize({"a": 1, "b": 2}))      # dict iterates over keys
+
+## CELL: md
+
+---
+
+### ▶️ Next notebook
+
+Continue with **[04 — Abstraction & Magic Methods](04_Abstraction_and_Magic_Methods.ipynb)**: abstract
+classes with the `abc` module, special/dunder methods, and operator overloading.
+
+Back to the [course README](../README.md).

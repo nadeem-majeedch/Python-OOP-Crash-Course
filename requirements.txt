@@ -1,0 +1,7 @@
+# The course notebooks run on the Python standard library ONLY.
+# No installation is required to teach or run the course itself.
+
+# Optional tooling:
+jupyter>=1.0        # to run the notebooks (or use VS Code / Colab)
+pytest>=7.0         # optional: run the unittest-style tests with pytest
+mypy>=1.0           # optional: static checking of the type hints used in the course

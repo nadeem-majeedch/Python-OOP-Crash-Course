@@ -1,0 +1,1227 @@
+## CELL: md
+
+# Final Exercises and Assessment
+### Object-Oriented Programming in Python · Notebook 10
+
+[← 09 · Capstone Mini-Project](09_OOP_Mini_Project.ipynb) · [Course README](../README.md)
+
+> This notebook is the course finale. It covers everything from Notebooks 01–09.
+> Work through each section **before** reading the instructor solutions at the end.
+
+---
+
+### How this assessment is organised
+
+| Section | Type | What it tests |
+|---------|------|---------------|
+| 10.1 | Quick Checks | Conceptual recall from every notebook |
+| 10.2 | MCQs (15) | Concepts + code reading |
+| 10.3 | Coding exercises (8) | Progressive implementation skills |
+| 10.4 | Debugging exercises (6) | Finding and fixing bugs |
+| 10.5 | Design exercises (4) | Designing classes for DS scenarios |
+| 10.6 | Final assessment | Closed-book check: all question types |
+| 10.7 | Instructor solutions | Complete answer key |
+
+**Suggested time:** 2–3 hours for the whole notebook; the final assessment
+(Section 10.6) is designed for a single 60-minute sitting.
+
+---
+
+## 10.1 Quick Checks — concept recall
+
+Answer these in a Markdown cell or on paper. (Answers: Section 10.7.)
+
+1. What is the difference between a *class* and an *object*?
+2. What does `self` refer to inside a method?
+3. When is `__init__` called?
+4. What is the difference between an instance attribute and a class attribute?
+5. When should you use `@staticmethod` instead of a regular method?
+6. What does an underscore prefix (`_name`) communicate? What about `__name`?
+7. What is name mangling and why does it exist?
+8. When is `@property` better than a plain attribute?
+9. What is the difference between single, multilevel, multiple and hierarchical inheritance?
+10. What does `super()` do?
+11. What is duck typing?
+12. What is an abstract class, and why would you use one?
+13. What is the difference between `__str__` and `__repr__`?
+14. What must `__len__` return?
+15. What is the difference between composition and aggregation?
+16. What is a dataclass and what does it generate?
+17. Name the five SOLID principles in one sentence each.
+18. What problem does the Factory pattern solve?
+19. What are the limitations of the Singleton pattern?
+20. What is the difference between an iterator and a generator?
+21. What does `__call__` do?
+22. What do `__enter__` and `__exit__` enable?
+23. Why should tests use `setUp`?
+24. What is dependency injection?
+25. Why should feature engineers fit on training data only?
+
+---
+
+## 10.2 Multiple-Choice Questions
+
+Answer by writing the letter (e.g. `1-b, 2-c, ...`). Interactive self-check cell
+is provided after the questions. (Answers: Section 10.7.)
+
+**Q1.** What is a class?
+a) A concrete object with data
+b) A blueprint for creating objects
+c) A function that returns an object
+d) A module containing functions
+
+**Q2.** When you write `rex = Dog("Rex")`, what does Python call?
+a) `Dog.__init__(rex, "Rex")`
+b) `Dog.__new__(rex, "Rex")`
+c) `Dog.create(rex, "Rex")`
+d) `rex.__init__(Dog, "Rex")`
+
+**Q3.** Which method must a class implement so `len(obj)` works?
+a) `__size__`
+b) `__len__`
+c) `__length__`
+d) `__count__`
+
+**Q4.** A class attribute is:
+a) Stored separately on every object
+b) Shared by all objects of the class
+c) Only accessible inside `__init__`
+d) Always private
+
+**Q5.** Which method receives `cls` as its first argument?
+a) An instance method
+b) A static method
+c) A class method
+d) A property
+
+**Q6.** Inside a class `BankAccount`, `self.__pin` becomes:
+a) `self._pin`
+b) `self.__pin` (unchanged)
+c) `self._BankAccount__pin`
+d) `self.pin`
+
+**Q7.** Which of these makes a read-only property?
+a) A property with only a getter
+b) A property with a setter that raises
+c) Both of the above work
+d) Neither
+
+**Q8.** In `class Duck(Flyer, Swimmer)`, which class's method is found first?
+a) `Swimmer`
+b) `Flyer`
+c) The one with the longer name
+d) It is random
+
+**Q9.** In a diamond hierarchy with cooperative `super().__init__()`, the top base's
+`__init__` runs:
+a) Twice (once per branch)
+b) Once
+c) Zero times
+d) Once per instance created
+
+**Q10.** Duck typing means a function accepts an object if the object:
+a) Inherits from a specific base class
+b) Is an instance of `object`
+c) Provides the methods the function calls
+d) Has a `__duck__` method
+
+**Q11.** What happens if you try to instantiate a class with an unimplemented
+`@abstractmethod`?
+a) A warning is printed
+b) `TypeError` is raised
+c) The method returns `None`
+d) It works but the method is skipped
+
+**Q12.** What should `__eq__` return when comparing against an unrelated type?
+a) `False`
+b) `True`
+c) `NotImplemented`
+d) `None`
+
+**Q13.** Which relationship means "the container owns its parts"?
+a) Association
+b) Aggregation
+c) Composition
+d) Dependency
+
+**Q14.** Which is NOT one of the SOLID principles?
+a) Single Responsibility
+b) Liskov Substitution
+c) Interface Segregation
+d) Model-View-Controller
+
+**Q15.** What does this code print?
+
+```python
+class A:
+    x = 1
+
+    def __init__(self):
+        self.x = 2
+
+a = A()
+print(a.x, A.x)
+```
+
+a) `1 1`
+b) `2 2`
+c) `2 1`
+d) `1 2`
+
+### Interactive self-check
+
+Run the cell below, then fill in your answers and check them.
+
+## CELL: code
+
+# Fill in your answers, then run the cell:
+my_answers = {
+    1: "b", 2: "a", 3: "b", 4: "b", 5: "c",
+    6: "c", 7: "c", 8: "b", 9: "b", 10: "c",
+    11: "b", 12: "c", 13: "c", 14: "d", 15: "c",
+}
+
+answer_key = {
+    1: "b", 2: "a", 3: "b", 4: "b", 5: "c",
+    6: "c", 7: "c", 8: "b", 9: "b", 10: "c",
+    11: "b", 12: "c", 13: "c", 14: "d", 15: "c",
+}
+
+correct = sum(1 for q, a in answer_key.items() if my_answers.get(q) == a)
+print(f"Score: {correct}/15")
+for q in sorted(answer_key):
+    if my_answers.get(q) != answer_key[q]:
+        print(f"  Q{q}: yours={my_answers.get(q)!r}, correct={answer_key[q]!r}")
+
+## CELL: md
+
+> 💡 The `my_answers` dict is pre-filled with the correct answers — change the
+> values to test yourself honestly, then run the cell again.
+
+---
+
+## 10.3 Coding Exercises (progressive)
+
+Write your solutions in the provided code cells. Solutions: Section 10.7.
+
+**E1 (easy) — `BankAccount`.** Class with `owner`, `balance`; `deposit` and
+`withdraw` with validation (positive amounts, no overdraft).
+
+## CELL: code
+
+# E1: your BankAccount class here
+# pass
+
+## CELL: md
+
+**E2 (easy) — class attributes.** `Employee` with `company = "DataCorp"` and a
+class-level `total_employees` counter incremented in `__init__`.
+
+## CELL: code
+
+# E2: your Employee class here
+# pass
+
+## CELL: md
+
+**E3 (easy) — property with validation.** `Temperature` with a `celsius` property
+that rejects values below -273.15, plus `to_fahrenheit()`.
+
+## CELL: code
+
+# E3: your Temperature class here
+# pass
+
+## CELL: md
+
+**E4 (medium) — inheritance + overriding.** `Vehicle` base with `info()`;
+`Car` and `Bicycle` subclasses overriding `info()`; `super()` used.
+
+## CELL: code
+
+# E4: your Vehicle/Car/Bicycle classes here
+# pass
+
+## CELL: md
+
+**E5 (medium) — abstract class.** Abstract `Shape` with `area()`; concrete
+`Circle` and `Square`; a `total_area(shapes)` function.
+
+## CELL: code
+
+# E5: your Shape/Circle/Square classes here
+# pass
+
+## CELL: md
+
+**E6 (medium) — magic methods.** `Product` with `name` and `price`; implement
+`__repr__`, `__eq__`, and `__lt__` (by price) so `sorted()` works.
+
+## CELL: code
+
+# E6: your Product class here
+# pass
+
+## CELL: md
+
+**E7 (hard) — context manager.** A `TimedBlock` context manager that prints the
+elapsed time in `__exit__`, regardless of exceptions.
+
+## CELL: code
+
+# E7: your TimedBlock context manager here
+# pass
+
+## CELL: md
+
+**E8 (hard) — dataclass + composition.** `@dataclass OrderLine(product, quantity,
+price)` with a `total` property, and `@dataclass Order` holding lines
+(`default_factory=list`) with an `order_total()` method.
+
+## CELL: code
+
+# E8: your OrderLine and Order dataclasses here
+# pass
+
+## CELL: md
+
+---
+
+## 10.4 Debugging Exercises
+
+Each snippet contains **one** bug. Find it, explain it, then write the fixed
+version in your own cell. (Fixed versions: Section 10.7.)
+
+**D1.** The cart shares state between instances:
+
+## CELL: code tags=intentional-error
+
+class ShoppingCart:
+    def __init__(self, items=[]):      # bug here
+        self.items = items
+
+a = ShoppingCart()
+b = ShoppingCart()
+a.items.append("apple")
+print("b sees:", b.items)              # b should be empty!
+
+## CELL: md
+
+**D2.** `self` is missing:
+
+## CELL: code tags=intentional-error
+
+class Dog:
+    def __init__(self, name):
+        self.name = name
+
+    def bark():                        # bug here
+        return "Woof!"
+
+rex = Dog("Rex")
+print(rex.bark())
+
+## CELL: md
+
+**D3.** The property never terminates:
+
+## CELL: code tags=intentional-error
+
+class Broken:
+    @property
+    def value(self):
+        return self.value              # bug here
+
+print(Broken().value)
+
+## CELL: md
+
+**D4.** Parent attributes never exist:
+
+## CELL: code tags=intentional-error
+
+class Animal:
+    def __init__(self, name):
+        self.name = name
+
+
+class Dog(Animal):
+    def __init__(self, name, trick):
+        self.trick = trick             # bug here: parent __init__ never runs
+
+rex = Dog("Rex", "roll over")
+print(rex.name)
+
+## CELL: md
+
+**D5.** Equality ignores the type check:
+
+## CELL: code tags=intentional-error
+
+class Money:
+    def __init__(self, amount, currency):
+        self.amount = amount
+        self.currency = currency
+
+    def __eq__(self, other):
+        return self.amount == other.amount and self.currency == other.currency   # bug: no type guard
+
+print(Money(10, "USD") == "ten dollars")   # crashes
+
+## CELL: md
+
+**D6.** The class attribute is shadowed instead of updated:
+
+## CELL: code tags=intentional-error
+
+class Counter:
+    total = 0
+
+    def __init__(self):
+        self.total += 1                # bug here: creates an instance copy
+
+c1 = Counter()
+c2 = Counter()
+print(Counter.total)                   # should be 2, prints 0!
+
+## CELL: md
+
+---
+
+## 10.5 Design Exercises
+
+Design (do not necessarily code) appropriate classes for each scenario. Write your
+design as a Markdown cell: class names, key attributes/methods, relationships, and
+one or two code sketches. (Sample designs: Section 10.7.)
+
+**Design 1 — Library system.** Books, members, loans. Show where inheritance,
+composition and aggregation fit.
+
+**Design 2 — Cleaning pipeline.** A dataset with missing values, outliers and
+duplicate rows. Design classes so new cleaning rules can be added without editing
+existing code (Open/Closed).
+
+**Design 3 — Model zoo.** Many model classes selected by a string name from a
+config. Design a registry/factory so adding a model is registration-only.
+
+**Design 4 — Experiment tracking.** Runs must record config, metrics and artifacts,
+and must be comparable. Design with dataclasses + a repository so the storage can
+be memory or JSON.
+
+---
+
+## 10.6 Final Assessment (60 minutes)
+
+### Part A — Conceptual (5 questions, ~10 min)
+
+A1. Explain the difference between inheritance and composition. When is each
+preferred?
+
+A2. What is the Liskov Substitution Principle? Give a concrete violation.
+
+A3. Why does Python "privacy" (`_name`, `__name`) differ from Java's `private`?
+
+A4. What is the MRO and why does it matter in multiple inheritance?
+
+A5. Why are abstract classes valuable in a Data Science codebase?
+
+### Part B — Coding (3 questions, ~25 min)
+
+B1. Write a `Queue` class with `push`, `pop` (raises `IndexError` when empty),
+`size`, `__len__` and `__repr__`.
+
+B2. Write an abstract `Transformer` with `fit(X)` and `transform(X)`, and a
+concrete `MinMaxScaler` that stores its bounds.
+
+B3. Write a `MetricRegistry` with `register(name, cls)` and `create(name)`, and
+register MSE and MAE metrics.
+
+### Part C — Debugging (2 questions, ~10 min)
+
+C1. Find and fix the bug:
+
+```python
+class Team:
+    def __init__(self, name):
+        self.name = name
+        self.players = []
+
+    def add(self, player):
+        return self.players.append(player)   # what is wrong here?
+
+t = Team("A")
+result = t.add("player1")
+print(result)                                # prints None
+```
+
+C2. Find and fix the bug:
+
+```python
+class Rectangle:
+    def __init__(self, width, height):
+        self.width = width
+        self.height = height
+
+    @property
+    def area(self):
+        return self.width * self.height
+
+    @area.setter
+    def area(self, value):        # what is wrong here?
+        self.width = value
+
+r = Rectangle(3, 4)
+r.area = 100
+print(r.area)                     # prints 12, not 100
+```
+
+### Part D — Design (1 question, ~8 min)
+
+D1. Design the classes for an **OO evaluation framework**: models, metrics,
+evaluation strategies (holdout / cross-validation), and a runner that ties them
+together. Show the relationships and 2–3 key method signatures.
+
+### Part E — Data Science OOP (2 questions, ~7 min)
+
+E1. Why does wrapping a dataset in a `Dataset` class (instead of raw lists) improve
+a DS codebase? Give three reasons.
+
+E2. A teammate wrote `model.fit(X, y)` where `X` contains test rows and the model
+also evaluated itself on `X`. Identify two OOP/DS disciplines being violated.
+
+### Finish
+
+Check your answers against Section 10.7. Count your total across all parts — aim
+for 80%+ before considering the course complete. 🎓
+
+---
+
+## 10.7 Instructor Solutions
+
+> 📖 Instructor-only section. Students should complete Sections 10.1–10.6 first.
+
+### 10.1 — Quick Check answers
+
+1. A **class** is a blueprint; an **object** is one instance created from it.
+2. `self` is the object the method was called on.
+3. `__init__` runs automatically when `ClassName(...)` creates an object.
+4. Instance attributes are per object; class attributes are shared.
+5. Use `@staticmethod` for helper logic that needs neither `self` nor `cls`.
+6. `_name` = protected (internal, subclass-friendly); `__name` = private (name-mangled).
+7. Name mangling rewrites `__x` to `_ClassName__x` to prevent accidental clashes in hierarchies.
+8. Use `@property` when reads/writes need validation or a computed value.
+9. Single = one parent; multilevel = a chain; multiple = several parents; hierarchical = one parent, many children.
+10. `super()` forwards calls along the MRO (usually the parent).
+11. Duck typing: an object is accepted if it provides the methods you call.
+12. An abstract class cannot be instantiated; it defines a contract subclasses must implement.
+13. `__str__` = human-readable; `__repr__` = unambiguous, developer-facing.
+14. `__len__` must return a non-negative integer.
+15. Composition: owner creates parts (they die with it). Aggregation: parts injected, they outlive the container.
+16. A dataclass auto-generates `__init__`, `__repr__`, `__eq__` from annotations.
+17. S = one reason to change; O = extend without modifying; L = substitutable subclasses; I = small interfaces; D = depend on abstractions.
+18. The Factory centralises object creation so callers avoid `if/elif` chains.
+19. Hidden global state, hard testing, tight coupling, thread-safety.
+20. An iterator is a class with `__next__`; a generator is a function with `yield` (lazy).
+21. `__call__` makes objects callable like functions.
+22. `__enter__`/`__exit__` enable `with` statements and guaranteed cleanup.
+23. `setUp` gives every test a fresh fixture so tests do not share state.
+24. Dependency injection passes collaborators in (constructor/method) instead of building them inside.
+25. Fitting on test data leaks information and inflates scores.
+
+### 10.2 — MCQ answer key
+
+The answer key is embedded in the interactive checker: `1-b, 2-a, 3-b, 4-b, 5-c,
+6-c, 7-c, 8-b, 9-b, 10-c, 11-b, 12-c, 13-c, 14-d, 15-c`.
+
+**Why:** Q7 — both a getter-only property and a setter that raises make the
+attribute read-only; Q12 — return `NotImplemented` so Python tries the other side;
+Q15 — `a.x` reads the instance attribute (2), `A.x` reads the class attribute (1).
+
+### 10.3 — Coding exercise solutions
+
+**E1 — `BankAccount`**
+
+## CELL: code
+
+class BankAccount:
+    def __init__(self, owner, balance=0.0):
+        self.owner = owner
+        self.balance = balance
+
+    def deposit(self, amount):
+        if amount <= 0:
+            raise ValueError("deposit must be positive")
+        self.balance += amount
+        return self.balance
+
+    def withdraw(self, amount):
+        if amount <= 0:
+            raise ValueError("withdrawal must be positive")
+        if amount > self.balance:
+            raise ValueError("insufficient funds")
+        self.balance -= amount
+        return self.balance
+
+
+acc = BankAccount("Ayesha", 100)
+acc.deposit(50)
+print(acc.withdraw(30))   # 120
+
+## CELL: md
+
+**E2 — `Employee`**
+
+## CELL: code
+
+class Employee:
+    company = "DataCorp"
+    total_employees = 0
+
+    def __init__(self, name, salary):
+        self.name = name
+        self.salary = salary
+        Employee.total_employees += 1
+
+
+e1 = Employee("Ayesha", 60_000)
+e2 = Employee("Bilal", 70_000)
+print(Employee.company, Employee.total_employees)   # DataCorp 2
+
+## CELL: md
+
+**E3 — `Temperature`**
+
+## CELL: code
+
+class Temperature:
+    def __init__(self, celsius):
+        self.celsius = celsius
+
+    @property
+    def celsius(self):
+        return self._celsius
+
+    @celsius.setter
+    def celsius(self, value):
+        if value < -273.15:
+            raise ValueError("below absolute zero")
+        self._celsius = value
+
+    def to_fahrenheit(self):
+        return self._celsius * 9 / 5 + 32
+
+
+t = Temperature(25)
+print(t.to_fahrenheit())        # 77.0
+try:
+    Temperature(-300)
+except ValueError as error:
+    print("Rejected:", error)
+
+## CELL: md
+
+**E4 — inheritance + overriding**
+
+## CELL: code
+
+class Vehicle:
+    def __init__(self, brand):
+        self.brand = brand
+
+    def info(self):
+        return f"a {self.brand} vehicle"
+
+
+class Car(Vehicle):
+    def __init__(self, brand, doors):
+        super().__init__(brand)
+        self.doors = doors
+
+    def info(self):
+        return f"{super().info()} with {self.doors} doors"
+
+
+class Bicycle(Vehicle):
+    def info(self):
+        return f"{super().info()} (human-powered)"
+
+
+print(Car("Toyota", 4).info())
+print(Bicycle("Giant").info())
+
+## CELL: md
+
+**E5 — abstract `Shape`**
+
+## CELL: code
+
+from abc import ABC, abstractmethod
+import math
+
+
+class Shape(ABC):
+    @abstractmethod
+    def area(self):
+        ...
+
+
+class Circle(Shape):
+    def __init__(self, radius):
+        self.radius = radius
+
+    def area(self):
+        return math.pi * self.radius ** 2
+
+
+class Square(Shape):
+    def __init__(self, side):
+        self.side = side
+
+    def area(self):
+        return self.side ** 2
+
+
+def total_area(shapes):
+    return sum(shape.area() for shape in shapes)
+
+
+print(round(total_area([Circle(1), Square(2)]), 2))   # ≈7.14
+
+## CELL: md
+
+**E6 — `Product` with magic methods**
+
+## CELL: code
+
+class Product:
+    def __init__(self, name, price):
+        self.name = name
+        self.price = price
+
+    def __repr__(self):
+        return f"Product({self.name!r}, {self.price})"
+
+    def __eq__(self, other):
+        if not isinstance(other, Product):
+            return NotImplemented
+        return self.name == other.name and self.price == other.price
+
+    def __lt__(self, other):
+        if not isinstance(other, Product):
+            return NotImplemented
+        return self.price < other.price
+
+
+products = [Product("B", 30), Product("A", 10), Product("C", 20)]
+print([p.name for p in sorted(products)])   # ['A', 'C', 'B']
+
+## CELL: md
+
+**E7 — `TimedBlock` context manager**
+
+## CELL: code
+
+import time
+
+
+class TimedBlock:
+    def __enter__(self):
+        self._start = time.perf_counter()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        elapsed = time.perf_counter() - self._start
+        print(f"elapsed: {elapsed * 1000:.2f} ms")
+        return False
+
+
+with TimedBlock():
+    total = sum(range(1_000_000))
+print("done")
+
+## CELL: md
+
+**E8 — dataclasses with composition**
+
+## CELL: code
+
+from dataclasses import dataclass, field
+
+
+@dataclass
+class OrderLine:
+    product: str
+    quantity: int
+    price: float
+
+    @property
+    def total(self):
+        return self.quantity * self.price
+
+
+@dataclass
+class Order:
+    lines: list[OrderLine] = field(default_factory=list)
+
+    def order_total(self):
+        return sum(line.total for line in self.lines)
+
+
+order = Order([
+    OrderLine("apple", 3, 0.5),
+    OrderLine("banana", 2, 0.3),
+])
+print(order.order_total())   # 2.1
+
+## CELL: md
+
+### 10.4 — Debugging solutions
+
+**D1.** Bug: mutable default `items=[]` is shared. Fix: `items=None` + fresh list.
+
+**D2.** Bug: `bark()` has no `self`. Fix: `def bark(self):`.
+
+**D3.** Bug: the property reads itself (recursion). Fix: store `self._value`.
+
+**D4.** Bug: `super().__init__(name)` never called. Fix: call it first.
+
+**D5.** Bug: no type guard — comparing to a string crashes. Fix: return
+`NotImplemented` for non-`Money`.
+
+**D6.** Bug: `self.total += 1` creates an instance copy. Fix: `Counter.total += 1`.
+
+## CELL: code
+
+# D1 fixed
+class ShoppingCart:
+    def __init__(self, items=None):
+        self.items = items if items is not None else []
+
+a = ShoppingCart()
+b = ShoppingCart()
+a.items.append("apple")
+print("D1:", b.items)              # []
+
+# D2 fixed
+class Dog:
+    def __init__(self, name):
+        self.name = name
+
+    def bark(self):
+        return "Woof!"
+
+print("D2:", Dog("Rex").bark())    # Woof!
+
+# D3 fixed
+class Fixed:
+    def __init__(self, value):
+        self._value = value
+
+    @property
+    def value(self):
+        return self._value
+
+print("D3:", Fixed(7).value)       # 7
+
+# D4 fixed
+class Animal:
+    def __init__(self, name):
+        self.name = name
+
+
+class Dog(Animal):
+    def __init__(self, name, trick):
+        super().__init__(name)
+        self.trick = trick
+
+print("D4:", Dog("Rex", "roll over").name)
+
+# D5 fixed
+class Money:
+    def __init__(self, amount, currency):
+        self.amount = amount
+        self.currency = currency
+
+    def __eq__(self, other):
+        if not isinstance(other, Money):
+            return NotImplemented
+        return self.amount == other.amount and self.currency == other.currency
+
+print("D5:", Money(10, "USD") == "ten dollars")   # False (no crash)
+
+# D6 fixed
+class Counter:
+    total = 0
+
+    def __init__(self):
+        Counter.total += 1
+
+Counter()
+Counter()
+print("D6:", Counter.total)        # 2
+
+## CELL: md
+
+### 10.5 — Sample designs
+
+**Design 1 — Library.** `Item` (title, id) base with `Book` and `DVD` subclasses
+(inheritance). `Member` aggregates `Loan`s; `Library` composes its `Catalog` and
+`LoanSystem`. Loans associate items with members.
+
+**Design 2 — Cleaning pipeline.** A `CleaningRule` interface (abstract
+`apply(rows)`) with `DropMissing`, `FillMean`, `DropOutliers`, `Deduplicate`
+implementations; a `CleaningPipeline` composes rules in order. New rule = new
+class (Open/Closed).
+
+**Design 3 — Model zoo.** A `ModelRegistry` with `register(name, cls)` and
+`create(name)`; models register themselves; `ModelFactory.create` raises a clear
+error for unknown names.
+
+**Design 4 — Experiment tracking.** `@dataclass(frozen=True) Config`,
+`@dataclass Experiment`, and an `ExperimentRepository` interface with
+`InMemoryRepository` and `JsonRepository`; a `Tracker` service uses the repository
+so storage is swappable.
+
+## CELL: code
+
+# Design 2 sample: cleaning rules are strategies
+class CleaningRule:
+    def apply(self, rows):
+        raise NotImplementedError
+
+
+class DropMissing(CleaningRule):
+    def __init__(self, columns):
+        self.columns = columns
+
+    def apply(self, rows):
+        return [r for r in rows if all(r.get(c) not in (None, "") for c in self.columns)]
+
+
+class FillMean(CleaningRule):
+    def __init__(self, column):
+        self.column = column
+
+    def apply(self, rows):
+        present = [r[self.column] for r in rows if r.get(self.column) not in (None, "")]
+        mean = sum(present) / len(present) if present else 0.0
+        for row in rows:
+            if row.get(self.column) in (None, ""):
+                row[self.column] = mean
+        return rows
+
+
+class CleaningPipeline:
+    def __init__(self, rules):
+        self.rules = rules
+
+    def clean(self, rows):
+        current = [dict(r) for r in rows]
+        for rule in self.rules:
+            current = rule.apply(current)
+        return current
+
+
+rows = [{"age": 20}, {"age": None}]
+print(CleaningPipeline([FillMean("age")]).clean(rows))
+
+## CELL: md
+
+**Design 3 sample — registry model zoo**
+
+## CELL: code
+
+class ModelRegistry:
+    _registry: dict[str, type] = {}
+
+    @classmethod
+    def register(cls, name, model_class):
+        cls._registry[name] = model_class
+
+    @classmethod
+    def create(cls, name):
+        if name not in cls._registry:
+            raise ValueError(f"unknown model {name!r}; available: {sorted(cls._registry)}")
+        return cls._registry[name]()
+
+    @classmethod
+    def available(cls):
+        return sorted(cls._registry)
+
+
+class LinearRegression:
+    def __init__(self):
+        self.name = "linear"
+
+
+class DecisionTree:
+    def __init__(self):
+        self.name = "tree"
+
+
+ModelRegistry.register("linear", LinearRegression)
+ModelRegistry.register("tree", DecisionTree)
+print("Available:", ModelRegistry.available())
+print("Created:", ModelRegistry.create("linear").name)
+
+## CELL: md
+
+**Design 4 sample — repository-backed tracker**
+
+## CELL: code
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Config:
+    model: str
+    seed: int = 42
+
+
+@dataclass
+class Experiment:
+    config: Config
+    metrics: dict[str, float] = field(default_factory=dict)
+
+
+class ExperimentRepository:
+    def save(self, experiment_id, experiment):
+        raise NotImplementedError
+
+    def find(self, experiment_id):
+        raise NotImplementedError
+
+
+class InMemoryRepository(ExperimentRepository):
+    def __init__(self):
+        self._store = {}
+
+    def save(self, experiment_id, experiment):
+        self._store[experiment_id] = experiment
+
+    def find(self, experiment_id):
+        return self._store.get(experiment_id)
+
+
+class Tracker:
+    def __init__(self, repository):
+        self.repository = repository
+
+    def start(self, experiment_id, config):
+        experiment = Experiment(Config(**config))
+        self.repository.save(experiment_id, experiment)
+        return experiment
+
+    def log_metric(self, experiment_id, name, value):
+        experiment = self.repository.find(experiment_id)
+        experiment.metrics[name] = value
+
+
+tracker = Tracker(InMemoryRepository())
+exp = tracker.start("e1", {"model": "linear"})
+tracker.log_metric("e1", "mae", 12.3)
+print(tracker.repository.find("e1").metrics)   # {'mae': 12.3}
+
+## CELL: md
+
+### 10.6 — Final assessment solutions
+
+**A1.** Inheritance = "is-a" reuse through a hierarchy; composition = "has-a"
+through injected parts. Prefer inheritance for stable contracts (abstract bases);
+prefer composition for flexibility, swappability and looser coupling.
+
+**A2.** LSP: subclasses must be substitutable for their parent without breaking
+callers. Violation: `Square(Rectangle)` whose width setter changes height — code
+written for `Rectangle` behaves differently with a `Square`.
+
+**A3.** Python uses naming conventions (`_name`, `__name`) rather than compiler
+enforcement. `__name` is name-mangled, not truly private; anyone can still reach
+`obj._Class__name`.
+
+**A4.** The MRO is the linear order Python uses for method lookup (C3 algorithm).
+It decides which class's method wins and makes `super()` cooperative in diamonds.
+
+**A5.** Abstract classes define contracts (`fit`/`predict`), guaranteeing every
+model/evaluator/step has the required methods, catching missing implementations at
+construction time, and enabling polymorphic pipelines.
+
+**B1 — `Queue`**
+
+## CELL: code
+
+class Queue:
+    def __init__(self):
+        self._items = []
+
+    def push(self, item):
+        self._items.append(item)
+
+    def pop(self):
+        if not self._items:
+            raise IndexError("queue is empty")
+        return self._items.pop(0)
+
+    def size(self):
+        return len(self._items)
+
+    def __len__(self):
+        return len(self._items)
+
+    def __repr__(self):
+        return f"Queue({self._items!r})"
+
+
+q = Queue()
+q.push(1)
+q.push(2)
+print(q, len(q), q.pop())    # Queue([1, 2]) 2 1
+
+## CELL: md
+
+**B2 — abstract `Transformer` + `MinMaxScaler`**
+
+## CELL: code
+
+from abc import ABC, abstractmethod
+
+
+class Transformer(ABC):
+    @abstractmethod
+    def fit(self, X):
+        ...
+
+    @abstractmethod
+    def transform(self, X):
+        ...
+
+
+class MinMaxScaler(Transformer):
+    def fit(self, X):
+        self.lo = min(X)
+        self.hi = max(X)
+        return self
+
+    def transform(self, X):
+        return [(x - self.lo) / (self.hi - self.lo) if self.hi != self.lo else 0.0 for x in X]
+
+
+scaler = MinMaxScaler().fit([1, 2, 3, 4, 5])
+print(scaler.transform([1, 5]))   # [0.0, 1.0]
+
+## CELL: md
+
+**B3 — `MetricRegistry`**
+
+## CELL: code
+
+class MetricRegistry:
+    _registry = {}
+
+    @classmethod
+    def register(cls, name, metric_class):
+        cls._registry[name] = metric_class
+
+    @classmethod
+    def create(cls, name):
+        if name not in cls._registry:
+            raise ValueError(f"unknown metric {name!r}")
+        return cls._registry[name]()
+
+
+class MSE:
+    def compute(self, y_true, y_pred):
+        return sum((a - b) ** 2 for a, b in zip(y_true, y_pred)) / len(y_true)
+
+
+class MAE:
+    def compute(self, y_true, y_pred):
+        return sum(abs(a - b) for a, b in zip(y_true, y_pred)) / len(y_true)
+
+
+MetricRegistry.register("mse", MSE)
+MetricRegistry.register("mae", MAE)
+m = MetricRegistry.create("mse")
+print(m.compute([1, 2, 3], [2, 2, 4]))   # 1.0
+
+## CELL: md
+
+**C1.** `Team.add` returns the result of `list.append`, which is `None`. Fix:
+append without returning (or return the list/player if a return is wanted).
+
+## CELL: code
+
+class Team:
+    def __init__(self, name):
+        self.name = name
+        self.players = []
+
+    def add(self, player):
+        self.players.append(player)     # no return, or return self
+
+
+team = Team("A")
+team.add("player1")
+print(team.players)                     # ['player1']
+
+## CELL: md
+
+**C2.** `area` is a read-only computed property — there is no backing field to set.
+The setter (if any) cannot make `width * height` equal an arbitrary value. Fix:
+remove the setter; resize via `width`/`height`.
+
+## CELL: code
+
+class Rectangle:
+    def __init__(self, width, height):
+        self.width = width
+        self.height = height
+
+    @property
+    def area(self):
+        return self.width * self.height
+
+
+r = Rectangle(3, 4)
+r.width = 5
+print(r.area)      # 20 -- resizing goes through width/height
+
+## CELL: md
+
+**D1 — evaluation framework design.** `Model` (abstract: fit/predict);
+`Metric` (abstract: compute); `EvaluationStrategy` (abstract: split) with
+`Holdout` and `KFold`; `Runner` composes a model + metrics + strategy and returns a
+scores dict.
+
+**E1 — three reasons for a `Dataset` class:** centralises repeated logic (shape,
+columns, stats) so every script reuses tested code; encapsulates storage/format
+details behind a stable interface; makes pipelines and experiments polymorphic and
+testable.
+
+**E2 — violations:** the model fit on test rows (data leakage — fit must only see
+training data); it evaluated on the same data it trained on (training-set
+evaluation inflates scores — evaluation must use held-out data).
+
+---
+
+## 🎓 Course complete!
+
+You have finished **Object-Oriented Programming in Python — a complete course for
+BS Data Science students**.
+
+- **Notebooks 01–04** gave you the core OOP model: classes, encapsulation,
+  inheritance, polymorphism, abstraction, magic methods.
+- **Notebooks 05–07** sharpened your design: relationships, dataclasses, SOLID,
+  patterns, and the Python features professionals use daily.
+- **Notebooks 08–09** applied everything to real Data Science workflows and a full
+  capstone pipeline.
+- **Notebook 10** proved it: assessment with instructor solutions.
+
+### Where to go next
+
+1. Re-run the capstone (Notebook 09) with a different dataset or model.
+2. Write tests for your capstone classes with `unittest` (Notebook 07).
+3. Swap the JSON tracker into the capstone for persistence (Notebook 06/08).
+4. Try teaching a concept from this course to a classmate — the best test of understanding.
+
+Back to the [course README](../README.md).

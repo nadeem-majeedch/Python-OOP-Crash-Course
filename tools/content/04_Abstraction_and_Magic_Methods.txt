@@ -1,0 +1,2015 @@
+## CELL: md
+
+# Abstraction and Magic Methods
+### Object-Oriented Programming in Python · Notebook 04
+
+[← 03 · Inheritance & Polymorphism](03_Inheritance_and_Polymorphism.ipynb) · [05 · Composition, Dataclasses & Design →](05_Composition_Dataclasses_and_Design.ipynb) · [Course README](../README.md)
+
+> Prerequisite: Notebook 03 (inheritance, overriding, `super()`).
+
+---
+
+### Learning outcomes for this notebook
+
+After this notebook you will be able to:
+
+- Explain **abstraction** and design classes that hide complexity.
+- Create **abstract classes** and **abstract methods** with the `abc` module.
+- Use the special "dunder" methods that make your objects behave like Python natives.
+- Implement `__str__`, `__repr__`, `__len__`, `__eq__`, ordering and arithmetic.
+
+---
+
+## Module 4 · Abstraction and Magic Methods
+
+## 4.1 Abstraction
+
+### A. Learning Objectives
+
+- Define abstraction: exposing *what* an object does, hiding *how*.
+- Identify abstraction at work in everyday Python and in Data Science tools.
+
+### B. Theory
+
+**Abstraction** means hiding unnecessary details and exposing only what matters.
+When you use a coffee machine you press one button — you do not think about the
+heating element or the pressure pump. Good classes work the same way: a clean,
+small public interface over a hidden, complex internals.
+
+```mermaid
+flowchart LR
+    User -->|"fit(X, y) / predict(X)"| Model[Model object]
+    subgraph hidden[hidden internals]
+        Model --> weights[weights]
+        Model --> optimizer[optimizer]
+        Model --> gradients[gradients]
+    end
+```
+
+In Data Science you already use abstractions constantly:
+
+- `df.head()` hides the underlying storage format.
+- `model.fit(X, y)` hides the gradient math.
+- `pipeline.transform(X)` hides each preprocessing step.
+
+Abstraction is the *goal*; encapsulation (Notebook 02) is the *tool* that helps you
+reach it.
+
+### C. Key Terms
+
+| Term | Meaning |
+|------|---------|
+| **Abstraction** | Hiding implementation details behind a simple interface. |
+| **Interface** | The set of methods users may call. |
+| **Implementation** | The hidden details that make the interface work. |
+
+### E. Beginner Example
+
+## CELL: code
+
+class ReportGenerator:
+    """A report generator with a simple public interface."""
+
+    def __init__(self, title, rows):
+        self.title = title
+        self.rows = rows
+
+    def generate(self):
+        """Public interface: one call produces the whole report.
+
+        The details (formatting, column widths) are hidden inside helpers.
+        """
+        return "\n".join([self._header(), self._body()])
+
+    # --- private helpers: the hidden implementation ---------------------
+    def _header(self):
+        return "=" * 20 + f"\n{self.title.upper()}\n" + "=" * 20
+
+    def _body(self):
+        return "\n".join(f"{name:>12}: {value}" for name, value in self.rows)
+
+
+report = ReportGenerator("Quarterly Results", [("revenue", 120_000), ("costs", 70_000)])
+print(report.generate())   # users only need .generate()
+
+## CELL: md
+
+**Explanation.** Users call `generate()` and never think about `_header` or `_body`.
+The complexity is *abstracted away*. If the formatting logic changes, users of the
+class do not change at all.
+
+### F. Intermediate Example — abstracting a data cleaning step
+
+## CELL: code
+
+class DataCleaner:
+    """Hides the messy details of cleaning behind one method."""
+
+    def __init__(self, rows, required_columns):
+        self.rows = rows
+        self.required_columns = required_columns
+
+    def clean(self):
+        """One public method that runs the full cleaning pipeline."""
+        rows = self._drop_missing_rows(self.rows)
+        rows = self._fill_remaining_blanks(rows)
+        rows = self._normalize_strings(rows)
+        return rows
+
+    def _drop_missing_rows(self, rows):
+        return [row for row in rows if all(row.get(col) not in (None, "") for col in self.required_columns)]
+
+    def _fill_remaining_blanks(self, rows):
+        for row in rows:
+            for col in row:
+                if row[col] in (None, ""):
+                    row[col] = "unknown"
+        return rows
+
+    def _normalize_strings(self, rows):
+        for row in rows:
+            for col, value in row.items():
+                if isinstance(value, str):
+                    row[col] = value.strip().lower()
+        return rows
+
+
+dirty = [
+    {"name": "  Ayesha ", "gpa": 3.8},
+    {"name": "", "gpa": 2.5},          # missing name -> dropped
+    {"name": "Bilal", "gpa": None},    # missing gpa -> dropped
+    {"name": " CHLOE ", "gpa": 3.0},
+]
+clean = DataCleaner(dirty, required_columns=["name", "gpa"]).clean()
+print(clean)
+
+## CELL: md
+
+**Explanation.** The caller writes one word — `clean()` — while the class internally
+decides the order of drop/fill/normalise steps. That is abstraction: the *what* is
+public, the *how* is private. Notebook 08 builds the full version of this idea.
+
+### G. Expert Example — abstraction in an ML trainer
+
+## CELL: code
+
+from abc import ABC, abstractmethod
+
+
+class Trainer(ABC):
+    """Abstract trainer: subclasses define fit_step(), the loop is shared.
+
+    This is abstraction + template method: the *skeleton* is here, the
+    *details* (optimizer, loss) live in subclasses.
+    """
+
+    def __init__(self, epochs: int = 10) -> None:
+        self.epochs = epochs
+        self.history: list[float] = []
+
+    def train(self, X, y) -> list[float]:
+        """Public interface: run all epochs and return the loss history."""
+        self.history = []
+        for epoch in range(1, self.epochs + 1):
+            loss = self.fit_step(X, y, epoch)
+            self.history.append(loss)
+        return self.history
+
+    @abstractmethod
+    def fit_step(self, X, y, epoch: int) -> float:
+        """One training step; returns the loss for this epoch."""
+
+
+class GradientDescentTrainer(Trainer):
+    """Concrete trainer: implements fit_step with plain gradient descent."""
+
+    def __init__(self, learning_rate: float = 0.1, epochs: int = 10) -> None:
+        super().__init__(epochs)
+        self.learning_rate = learning_rate
+        self.slope = 0.0
+        self.intercept = 0.0
+
+    def fit_step(self, X, y, epoch):
+        n = len(X)
+        grad_slope = sum(-2 * x * (yi - (self.intercept + self.slope * x)) for x, yi in zip(X, y)) / n
+        grad_intercept = sum(-2 * (yi - (self.intercept + self.slope * x)) for x, yi in zip(X, y)) / n
+        self.slope -= self.learning_rate * grad_slope
+        self.intercept -= self.learning_rate * grad_intercept
+        loss = sum((yi - (self.intercept + self.slope * x)) ** 2 for x, yi in zip(X, y)) / n
+        return round(loss, 4)
+
+
+X = [1, 2, 3, 4, 5]
+y = [2, 4, 6, 8, 10]
+trainer = GradientDescentTrainer(learning_rate=0.01, epochs=20)
+history = trainer.train(X, y)
+print("Loss history (first 5):", history[:5])
+print("Learned slope:", round(trainer.slope, 2), "| intercept:", round(trainer.intercept, 2))
+
+## CELL: md
+
+**Explanation.** `train()` is the abstracted public workflow — callers never think
+about gradients. `fit_step` is the abstract method each concrete trainer must
+provide. The template method pattern (shared skeleton + subclass details) is the
+most useful abstraction technique you will use in ML code.
+
+### I. Common Mistakes
+
+- ❌ Exposing internal helpers as public API — users then depend on details.
+- ❌ Building "god classes" that do everything (abstract poorly).
+- ❌ Confusing abstraction (hide the how) with encapsulation (hide the data).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `PasswordValidator` with a public `validate(password)` method and private
+helpers `_has_length`, `_has_digit`, `_has_upper`. Return a list of failed rules.
+
+**Challenge exercise**
+
+Create an abstract `Metric` base with an abstract `compute(y_true, y_pred)` and a
+concrete `RMSE` implementation using `math.sqrt`. Evaluate it on two lists.
+
+### K. Quick Review
+
+- Abstraction = clean public interface over hidden internals.
+- Users interact with *what*, not *how*.
+- Template methods (shared skeleton) are a core abstraction technique.
+- Private helpers keep implementation details out of the API.
+- Everything in Data Science tools you love is abstraction at work.
+
+---
+
+## 4.2 Abstract Classes and the `abc` Module
+
+### A. Learning Objectives
+
+- Create abstract base classes with `ABC` and `@abstractmethod`.
+- Explain what happens when you try to instantiate an abstract class.
+- Use abstract classes as *contracts* that force subclasses to implement methods.
+
+### B. Theory
+
+An **abstract class** is a class that cannot be instantiated on its own — it exists
+to define a *contract* for subclasses. Methods marked `@abstractmethod` have no
+useful implementation in the base; every concrete subclass **must** implement them.
+
+```python
+from abc import ABC, abstractmethod
+
+class Shape(ABC):
+    @abstractmethod
+    def area(self): ...      # subclasses MUST implement
+
+class Circle(Shape):
+    def area(self): ...      # now it is concrete
+```
+
+Why use them?
+
+1. **Guarantees** — forgetting an implementation fails *at construction time* with a
+   clear message, not later with a confusing error.
+2. **Documentation** — the abstract class *is* the specification of the interface.
+3. **Polymorphism** — every subclass is guaranteed to have the required methods.
+
+### C. Key Terms
+
+| Term | Meaning |
+|------|---------|
+| **ABC** | Abstract Base Class — `class Shape(ABC)`. |
+| **`@abstractmethod`** | Decorator marking a method that subclasses must implement. |
+| **Concrete class** | A class with no abstract methods left — instantiable. |
+
+### D. Syntax
+
+```python
+from abc import ABC, abstractmethod
+
+class Plugin(ABC):
+    @abstractmethod
+    def run(self): ...
+
+class MyPlugin(Plugin):
+    def run(self): ...   # required -- omitting this blocks instantiation
+```
+
+### E. Beginner Example
+
+## CELL: code
+
+from abc import ABC, abstractmethod
+
+
+class Animal(ABC):
+    """An abstract animal. Every concrete animal must speak()."""
+
+    def __init__(self, name):
+        self.name = name
+
+    @abstractmethod
+    def speak(self):
+        """Return the sound this animal makes."""
+
+
+class Dog(Animal):
+    def speak(self):
+        return "Woof!"
+
+
+class Cat(Animal):
+    def speak(self):
+        return "Meow!"
+
+
+# Trying to create an Animal directly fails:
+try:
+    Animal("creature")
+except TypeError as error:
+    print("Cannot instantiate abstract class:", error)
+
+# Concrete subclasses work fine
+for animal in [Dog("Rex"), Cat("Luna")]:
+    print(animal.name, "says", animal.speak())
+
+## CELL: md
+
+**Explanation.** `Animal` is marked abstract, so `Animal("creature")` raises
+`TypeError` — the class is a contract, not a usable object. `Dog` and `Cat` fulfil
+the contract by implementing `speak()`. If a student forgot `speak()`, Python would
+refuse to build their class instead of failing silently later.
+
+### F. Intermediate Example — abstract models that enforce the ML interface
+
+## CELL: code
+
+from abc import ABC, abstractmethod
+
+
+class BaseModel(ABC):
+    """Every model in the project must implement fit and predict."""
+
+    def __init__(self, name):
+        self.name = name
+
+    @abstractmethod
+    def fit(self, X, y):
+        """Train the model on features X and targets y."""
+
+    @abstractmethod
+    def predict(self, X):
+        """Return predictions for features X."""
+
+    def evaluate(self, X, y):
+        """Shared helper: MAE between predictions and truth."""
+        y_pred = self.predict(X)
+        return sum(abs(p - t) for p, t in zip(y_pred, y)) / len(y)
+
+
+class MeanPredictor(BaseModel):
+    """A baseline that predicts the mean of the training targets."""
+
+    def fit(self, X, y):
+        self.mean = sum(y) / len(y)
+        return self
+
+    def predict(self, X):
+        return [self.mean for _ in X]
+
+
+class IncompleteModel(BaseModel):
+    """Deliberately missing predict() -- Python refuses to instantiate it."""
+
+    def fit(self, X, y):
+        return self
+
+
+model = MeanPredictor("baseline").fit([1, 2, 3], [2, 4, 6])
+print("MAE:", model.evaluate([1, 2, 3], [2, 5, 6]))
+
+try:
+    IncompleteModel("broken")
+except TypeError as error:
+    print("Cannot instantiate:", error)
+
+## CELL: md
+
+**Explanation.** `BaseModel` *guarantees* every model has `fit` and `predict`. The
+shared `evaluate()` works for any concrete model. `IncompleteModel` is rejected at
+construction time with a precise error naming the missing method — far better than
+discovering `predict` is missing mid-pipeline.
+
+### G. Expert Example — abstract classes with abstract properties
+
+## CELL: code
+
+from abc import ABC, abstractmethod
+
+
+class DataSource(ABC):
+    """Abstract data source: subclasses must provide rows and a label.
+
+    Demonstrates abstract properties and an abstract method together.
+    """
+
+    @property
+    @abstractmethod
+    def label(self) -> str:
+        """A short human-readable name for this source."""
+
+    @abstractmethod
+    def rows(self) -> list[dict]:
+        """Return all data rows as a list of dictionaries."""
+
+    def describe(self) -> str:
+        """Shared reporting for any data source."""
+        rows = self.rows()
+        return f"{self.label}: {len(rows)} rows, columns={list(rows[0]) if rows else []}"
+
+
+class CsvSource(DataSource):
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+    @property
+    def label(self) -> str:
+        return f"csv:{self.path}"
+
+    def rows(self) -> list[dict]:
+        import csv
+        with open(self.path, newline="", encoding="utf-8") as f:
+            return list(csv.DictReader(f))
+
+
+class InMemorySource(DataSource):
+    def __init__(self, data: list[dict], name: str) -> None:
+        self._data = data
+        self._name = name
+
+    @property
+    def label(self) -> str:
+        return f"memory:{self._name}"
+
+    def rows(self) -> list[dict]:
+        return list(self._data)   # defensive copy
+
+
+memory = InMemorySource([{"a": 1}, {"a": 2}], "demo")
+print(memory.describe())
+
+# CsvSource needs a real file; we'll exercise it properly in Notebook 08.
+
+## CELL: md
+
+**Explanation.** Abstract properties (`label`) are declared with both `@property`
+and `@abstractmethod` — subclasses must implement them as properties. The base's
+`describe()` then works for any source, whichever format it reads. This is the
+interface-first design you want in real data pipelines.
+
+### I. Common Mistakes
+
+- ❌ Forgetting `(ABC)` in the class definition — `@abstractmethod` alone does not block instantiation without it.
+- ❌ Marking a method `@abstractmethod` and then *also* giving it a real body that
+  subclasses forget to override (a body is allowed as a fallback, but it silently
+  weakens the contract).
+- ❌ Overusing abstract classes — for small one-method contracts, a `Protocol` or
+  duck typing (Notebook 05 / 03) may be lighter.
+- ❌ Forgetting to implement *all* abstract methods, including inherited ones.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create an abstract `Shape` with an abstract `area()` and a concrete `Square`.
+Try to instantiate `Shape` and catch the error.
+
+**Challenge exercise**
+
+Create an abstract `FeatureExtractor` with abstract `fit(X)` and `transform(X)`
+and shared `fit_transform(X)`. Implement `LengthFeature` (returns `[len(x)]` for
+each string) and a `HasDigitFeature`. Run both through `fit_transform`.
+
+### K. Quick Review
+
+- Abstract classes = contracts; `ABC` + `@abstractmethod` enforce them.
+- Instantiating an abstract class raises `TypeError`.
+- Subclasses must implement every abstract method (and property).
+- Contracts catch missing implementations early, at construction time.
+- Abstract classes power the polymorphic pipelines of Notebook 08.
+
+---
+
+## 4.3 Special (Magic / Dunder) Methods — Overview
+
+### A. Learning Objectives
+
+- Recognise `__name__` methods as Python's "magic" hooks.
+- Explain that dunder methods let your objects act like built-ins.
+- List the categories: string, container, comparison, arithmetic, call, context.
+
+### B. Theory
+
+**Special methods** (a.k.a. **magic** or **dunder** — double underscore) are methods
+Python calls *implicitly* when you use syntax or built-ins on your objects.
+
+| Syntax you write | Method Python calls |
+|------------------|---------------------|
+| `str(obj)`, `print(obj)` | `obj.__str__()` |
+| `repr(obj)` | `obj.__repr__()` |
+| `len(obj)` | `obj.__len__()` |
+| `obj == other` | `obj.__eq__(other)` |
+| `obj < other` | `obj.__lt__(other)` |
+| `obj + other` | `obj.__add__(other)` |
+| `obj()` | `obj.__call__()` |
+| `with obj:` | `obj.__enter__()` / `obj.__exit__()` |
+
+You almost never *call* these directly — Python calls them for you. Implement the
+ones that make your class feel native.
+
+> ⚠️ **Never invent your own dunder names** — Python reserves the `__x__` shape for
+> itself (PEP 8). Inventing `__print_summary__` risks clashing with future Python.
+
+### C. Key Terms
+
+| Term | Meaning |
+|------|---------|
+| **Dunder method** | A special method with leading and trailing double underscores. |
+| **Operator overloading** | Making operators (`+`, `<`, `==`) work on your objects. |
+| **Duck-typed protocols** | Built-ins like `len()` work via the dunder methods. |
+
+### E. Beginner Example — making an object printable
+
+## CELL: code
+
+class Student:
+    def __init__(self, name, gpa):
+        self.name = name
+        self.gpa = gpa
+
+    def __str__(self):
+        return f"Student: {self.name} (GPA {self.gpa})"
+
+
+s = Student("Ayesha", 3.8)
+print(str(s))      # str() uses __str__
+print(s)           # print() uses str() too
+
+## CELL: md
+
+**Explanation.** Before defining `__str__`, `print(s)` would show an ugly
+`<__main__.Student object at 0x...>`. Now it shows a readable description. This is
+the simplest, most impactful dunder method there is.
+
+### F. Intermediate Example — several dunders cooperating
+
+## CELL: code
+
+class Scoreboard:
+    """A scoreboard that behaves like a container."""
+
+    def __init__(self, players):
+        self.players = list(players)
+
+    def __len__(self):
+        return len(self.players)
+
+    def __getitem__(self, index):
+        return self.players[index]
+
+    def __contains__(self, player):
+        return player in self.players
+
+    def __str__(self):
+        return " | ".join(self.players)
+
+
+board = Scoreboard(["Ayesha", "Bilal", "Chloe"])
+
+print("len(board):", len(board))            # __len__
+print("board[0]:", board[0])                # __getitem__
+print("'Bilal' in board:", "Bilal" in board)  # __contains__
+print("board:", board)                      # __str__
+
+for player in board:                        # iteration uses __getitem__
+    print("  -", player)
+
+## CELL: md
+
+**Explanation.** With `__len__`, `__getitem__` and `__contains__`, a `Scoreboard`
+supports `len()`, indexing, `in`, and even `for` loops — the exact behaviours of a
+built-in list. That is the power of the dunder protocol.
+
+### G. Expert Example — a container with bounds checking
+
+## CELL: code
+
+from typing import Any
+
+
+class SafeList:
+    """A list wrapper that reports clear errors for bad indices.
+
+    Demonstrates __len__, __getitem__, __setitem__ and __repr__ together.
+    """
+
+    def __init__(self, items: list[Any] | None = None) -> None:
+        self._items = list(items) if items is not None else []
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    def __getitem__(self, index: int) -> Any:
+        try:
+            return self._items[index]
+        except IndexError:
+            raise IndexError(f"index {index} out of range (length {len(self._items)})")
+
+    def __setitem__(self, index: int, value: Any) -> None:
+        try:
+            self._items[index] = value
+        except IndexError:
+            raise IndexError(f"index {index} out of range (length {len(self._items)})")
+
+    def __repr__(self) -> str:
+        return f"SafeList({self._items!r})"
+
+
+safe = SafeList([10, 20, 30])
+print(safe, "| len:", len(safe))
+safe[1] = 99
+print(safe[1])
+
+try:
+    safe[10]
+except IndexError as error:
+    print("Clear error:", error)
+
+## CELL: md
+
+**Explanation.** The dunders translate normal syntax (`safe[1] = 99`) into
+implementation logic, and the overridden error messages turn cryptic failures into
+actionable ones. Users of `SafeList` get list-like ergonomics with better guards.
+
+### I. Common Mistakes
+
+- ❌ Inventing new `__x__` names — reserved for Python.
+- ❌ Defining `__str__` but forgetting `__repr__` (next section).
+- ❌ Implementing dunders with wrong return types (e.g. `__len__` must return an int).
+- ❌ Calling dunders directly everywhere (`obj.__len__()` is legal but ugly).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Playlist` with `__str__` (song titles separated by " → ") and `__len__`
+(number of songs).
+
+**Challenge exercise**
+
+Create a `Matrix` class storing rows as a list of lists, with `__len__` (number of
+rows), `__getitem__` (row indexing), and `__str__` (each row printed on its own
+line, numbers separated by spaces).
+
+### K. Quick Review
+
+- Dunder methods hook your objects into Python syntax and built-ins.
+- `print`, `len`, `in`, `[]`, `for` all route through dunders.
+- Never invent new dunder names.
+- Pick the dunders that make your class *feel native*.
+- `__repr__` (developer view) and `__str__` (user view) come next.
+
+---
+
+## 4.4 `__str__` and `__repr__`
+
+### A. Learning Objectives
+
+- Explain the difference: `__str__` is for humans, `__repr__` is for developers/debugging.
+- Implement both, with the "`__repr__` = unambiguous, `__str__` = readable" rule.
+
+### B. Theory
+
+Two string hooks, two audiences:
+
+| Method | Used by | Goal |
+|--------|---------|------|
+| `__str__` | `print()`, `str()`, f-strings | A *readable* description for humans. |
+| `__repr__` | `repr()`, interactive shell, debugging | An *unambiguous* description; often the code that rebuilds the object. |
+
+Conventions:
+
+1. If you implement only one, implement `__repr__` (Python falls back to it for `str()`).
+2. Prefer `__repr__` to return something like `ClassName(arg1, arg2)` so it can
+   often be pasted back into the interpreter.
+
+### E. Beginner Example
+
+## CELL: code
+
+class Student:
+    def __init__(self, name, gpa):
+        self.name = name
+        self.gpa = gpa
+
+    def __str__(self):
+        return f"{self.name} (GPA {self.gpa})"
+
+    def __repr__(self):
+        return f"Student(name={self.name!r}, gpa={self.gpa!r})"
+
+
+s = Student("Ayesha", 3.8)
+print("str  :", str(s))
+print("repr :", repr(s))
+print("print:", s)          # print uses __str__
+print("f-str:", f"{s}")     # f-strings use __str__ too
+
+## CELL: md
+
+**Explanation.** `str(s)` gives the friendly line; `repr(s)` gives the
+developer-friendly, unambiguous form that shows the exact constructor arguments
+(`!r` inside the f-string forces the repr of each value). In the interactive shell,
+typing `s` shows the repr.
+
+### F. Intermediate Example — repr that rebuilds the object
+
+## CELL: code
+
+class Point:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+    def __repr__(self):
+        # "Point(3, 4)" -- pastable back into the interpreter
+        return f"Point({self.x}, {self.y})"
+
+    def __str__(self):
+        return f"({self.x}, {self.y})"
+
+
+p = Point(3, 4)
+print("repr:", repr(p))
+print("str :", str(p))
+
+# Because repr looks like a constructor call, eval() can rebuild it
+rebuilt = eval(repr(p))
+print("eval(repr(p)) == p:", rebuilt.x == p.x and rebuilt.y == p.y)
+
+## CELL: md
+
+**Explanation.** The ideal `__repr__` is a "recipe": `Point(3, 4)` reconstructs the
+object. `eval(repr(p))` round-trips. That is the gold standard for debugging — you
+can see exactly what object you are looking at.
+
+### G. Expert Example — repr for nested/realistic objects
+
+## CELL: code
+
+class FeatureColumn:
+    """A column in a dataset with a name and values.
+
+    The repr shows the type and the size instead of dumping all data, which
+    keeps debug output readable for big datasets.
+    """
+
+    def __init__(self, name: str, values: list[float]) -> None:
+        self.name = name
+        self.values = values
+
+    def __repr__(self) -> str:
+        sample = self.values[:3]
+        return (
+            f"FeatureColumn(name={self.name!r}, n={len(self.values)}, "
+            f"head={sample!r})"
+        )
+
+    def __str__(self) -> str:
+        rounded = [round(v, 3) for v in self.values[:5]]
+        return f"{self.name} [{', '.join(map(str, rounded))}, ...]"
+
+
+col = FeatureColumn("age", [20.0, 21.0, 19.0, 22.0, 20.5, 23.0, 18.5])
+print(repr(col))   # developer view: name, size, head
+print(col)         # user view: pretty preview
+
+## CELL: md
+
+**Explanation.** For large data structures, the repr should *summarise* (name,
+length, a few values) rather than dump megabytes. The str gives a compact user
+preview. Different audiences, different verbosity — same class.
+
+### I. Common Mistakes
+
+- ❌ Implementing `__str__` only; the interactive shell (repr) still looks ugly.
+- ❌ Making `__repr__` return a non-string (must return `str`).
+- ❌ Dumping entire huge datasets in `__repr__`.
+- ❌ Forgetting `!r` when you want reprs of the values inside f-strings.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Book` class with `__str__` (`"Title by Author"`) and `__repr__`
+(`Book('Title', 'Author', pages)`). Print both.
+
+**Challenge exercise**
+
+Create a `DatasetSummary` class wrapping a list of column names and row counts,
+with `__repr__` returning `DatasetSummary(columns=..., rows=...)` and `__str__`
+returning a compact table (column names joined by `, ` plus a rows line).
+
+### K. Quick Review
+
+- `__str__` = human-readable; `__repr__` = unambiguous, developer-facing.
+- Prefer `__repr__` when implementing only one (str falls back to it).
+- Great `__repr__`s look like constructor calls.
+- Keep `__repr__` summaries for large data.
+- `print(x)` → `__str__`; shell/`repr(x)` → `__repr__`.
+
+---
+
+## 4.5 `__len__` — Making Objects Sized
+
+### A. Learning Objectives
+
+- Implement `__len__` so `len(obj)` works.
+- Follow the contract: return a non-negative integer.
+
+### B. Theory
+
+`len()` works on your object if you define `__len__`, which must return a
+non-negative integer. It also powers truthiness: an object with `__len__ == 0`
+is falsy in `if obj:`.
+
+### E. Beginner Example
+
+## CELL: code
+
+class Bag:
+    """A simple bag of items that knows its size."""
+
+    def __init__(self):
+        self.items = []
+
+    def add(self, item):
+        self.items.append(item)
+
+    def __len__(self):
+        return len(self.items)
+
+
+bag = Bag()
+print("len:", len(bag))
+bag.add("apple")
+bag.add("orange")
+print("len:", len(bag))
+
+# __len__ == 0 makes the bag falsy -- handy in conditions
+empty = Bag()
+print("empty bag is falsy?", not empty)
+print("full bag is truthy?", bool(bag))
+
+## CELL: md
+
+**Explanation.** `len(bag)` now works. Bonus: `if bag:` uses `__len__`, so an empty
+bag is falsy and a non-empty bag is truthy — no extra code needed.
+
+### F. Intermediate Example — len with a different meaning
+
+## CELL: code
+
+class Order:
+    """An order; len() reports the number of distinct products, not units."""
+
+    def __init__(self):
+        self.lines = []   # (product, quantity)
+
+    def add(self, product, quantity=1):
+        self.lines.append((product, quantity))
+
+    def __len__(self):
+        return len(self.lines)
+
+    def total_units(self):
+        return sum(q for _, q in self.lines)
+
+
+order = Order()
+order.add("milk", 2)
+order.add("bread", 1)
+order.add("milk", 1)     # another line for the same product
+
+print("lines:", len(order))          # 3 distinct order lines
+print("units:", order.total_units()) # 4 units
+
+## CELL: md
+
+**Explanation.** `__len__` does not have to mean "number of stored objects" — you
+decide what "length" means for your class. Here it counts order lines; the
+`total_units` method reports units. The meaning is documented by your docstrings.
+
+### G. Expert Example — len over a lazy structure
+
+## CELL: code
+
+class Counter:
+    """Counts occurrences of items; len() reports distinct items.
+
+    Uses collections.Counter internally but hides it behind a clean API.
+    """
+
+    def __init__(self, items=None) -> None:
+        from collections import Counter as _C
+        self._counter = _C(items or [])
+
+    def record(self, item) -> None:
+        self._counter[item] += 1
+
+    def __len__(self) -> int:
+        return len(self._counter)      # distinct items
+
+    def total(self) -> int:
+        return sum(self._counter.values())
+
+    def top(self, n: int = 3) -> list[tuple[str, int]]:
+        return self._counter.most_common(n)
+
+
+c = Counter(["a", "b", "a", "c", "a"])
+c.record("b")
+print("distinct:", len(c))
+print("total:", c.total())
+print("top:", c.top(2))
+
+## CELL: md
+
+**Explanation.** `len(c)` returns the *distinct* item count while `total()` gives
+all occurrences — a deliberate design choice, documented by the method names. The
+internal `collections.Counter` is hidden; users only see the small interface.
+
+### I. Common Mistakes
+
+- ❌ Returning a float or negative from `__len__` → `TypeError`.
+- ❌ Making `__len__` expensive when callers expect it to be cheap.
+- ❌ Forgetting that `bool(obj)` uses `__len__` — surprising truthiness for
+  classes where that is unintended.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Deck` class holding card names; implement `__len__` and `draw()`
+(removes the last card). Print `len(deck)` before/after drawing.
+
+**Challenge exercise**
+
+Create a `Page` class for a book (content lines), with `__len__` returning the
+number of characters (sum of line lengths). Verify `len(page)` on a small sample.
+
+### K. Quick Review
+
+- `__len__` must return a non-negative int.
+- `len()` and truthiness both use it.
+- You choose the meaning of "length".
+- Keep `__len__` cheap (delegate to an internal collection).
+- Use `total()`-style methods for counts with a different meaning.
+
+---
+
+## 4.6 `__eq__` — Equality
+
+### A. Learning Objectives
+
+- Implement `__eq__` so `==` compares by *value*, not identity.
+- Pair it with `__hash__` when objects go in sets/dicts.
+
+### B. Theory
+
+By default, `a == b` compares *identity* (`a is b`) — two objects with identical
+data are not equal. Implementing `__eq__` lets you compare by value:
+
+```python
+def __eq__(self, other):
+    if not isinstance(other, Point):
+        return NotImplemented
+    return self.x == other.x and self.y == other.y
+```
+
+Rules:
+
+1. Return `NotImplemented` (not `False`) when `other` is a different type — this
+   lets Python try the other side's `__eq__`.
+2. If you define `__eq__`, objects become **unhashable** by default. Define
+   `__hash__` (usually `hash((self.x, self.y))`) to use them in sets/dict keys.
+
+### E. Beginner Example
+
+## CELL: code
+
+class Point:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+    def __eq__(self, other):
+        if not isinstance(other, Point):
+            return NotImplemented
+        return self.x == other.x and self.y == other.y
+
+    def __repr__(self):
+        return f"Point({self.x}, {self.y})"
+
+
+p1 = Point(3, 4)
+p2 = Point(3, 4)
+p3 = Point(1, 2)
+
+print("p1 == p2:", p1 == p2)      # True: same values
+print("p1 == p3:", p1 == p3)      # False
+print("p1 == p2 (identity)?", p1 is p2)  # False: different objects
+print("p1 == 5 (different type):", p1 == 5)  # False (NotImplemented route)
+
+## CELL: md
+
+**Explanation.** Without `__eq__`, `p1 == p2` would be `False` because they are
+different objects. Now equality means "same coordinates". The `isinstance` guard
+returns `NotImplemented` for non-Points so `p1 == 5` cleanly evaluates to `False`.
+
+### F. Intermediate Example — equality in a list
+
+## CELL: code
+
+class Student:
+    def __init__(self, name, student_id):
+        self.name = name
+        self.student_id = student_id
+
+    def __eq__(self, other):
+        if not isinstance(other, Student):
+            return NotImplemented
+        # Two students are "the same" when their IDs match
+        return self.student_id == other.student_id
+
+    def __hash__(self):
+        return hash(self.student_id)
+
+    def __repr__(self):
+        return f"Student({self.name!r}, {self.student_id!r})"
+
+
+roster = [Student("Ayesha", "DS-001"), Student("Bilal", "DS-002")]
+print("In roster?", Student("Ayesha", "DS-001") in roster)   # True via __eq__
+print("Count of DS-001:", roster.count(Student("Any Name", "DS-001")))
+
+# With __hash__, students work in sets -- duplicates collapse by ID
+unique = {Student("Ayesha", "DS-001"), Student("Ayesha", "DS-001")}
+print("Set size:", len(unique))   # 1: same ID => same element
+
+## CELL: md
+
+**Explanation.** `in`, `.count()` and set/dict membership all use `__eq__`. Because
+we also defined `__hash__` (consistent with `__eq__` — same ID), the set collapses
+the two "different" students into one. Equality is now a *domain rule*: same ID =
+same student.
+
+### G. Expert Example — full value semantics with a mixin helper
+
+## CELL: code
+
+class ValueObject:
+    """Base class giving value equality to subclasses via their __dict__."""
+
+    def __eq__(self, other):
+        if type(self) is not type(other):
+            return NotImplemented
+        return self.__dict__ == other.__dict__
+
+    def __hash__(self):
+        return hash(tuple(sorted(self.__dict__.items())))
+
+    def __repr__(self):
+        args = ", ".join(f"{k}={v!r}" for k, v in self.__dict__.items())
+        return f"{type(self).__name__}({args})"
+
+
+class ModelResult(ValueObject):
+    """A snapshot of one model run."""
+
+    def __init__(self, model_name: str, accuracy: float, seed: int) -> None:
+        self.model_name = model_name
+        self.accuracy = accuracy
+        self.seed = seed
+
+
+r1 = ModelResult("logreg", 0.91, 42)
+r2 = ModelResult("logreg", 0.91, 42)
+r3 = ModelResult("logreg", 0.90, 42)
+
+print(r1)                              # repr built automatically
+print("r1 == r2:", r1 == r2)           # True: all fields equal
+print("r1 == r3:", r1 == r3)           # False: accuracy differs
+print("hash equal:", hash(r1) == hash(r2))
+
+results = {r1, r2, r3}                 # dedupe by full value
+print("distinct results:", len(results))
+
+## CELL: md
+
+**Explanation.** The mixin implements equality on *all instance attributes* — any
+subclass gets value semantics for free. This is how many libraries implement
+value objects. (Notebook 05's `@dataclass` automates exactly this pattern, so
+prefer dataclasses in real code; the mixin shows the machinery underneath.)
+
+### I. Common Mistakes
+
+- ❌ Returning `False` instead of `NotImplemented` for foreign types (breaks
+  symmetric comparisons like `5 == point`).
+- ❌ Defining `__eq__` without `__hash__` and then using objects in sets/dicts.
+- ❌ Including mutable fields in `__hash__` (hash must stay stable).
+- ❌ Making `__eq__` raise exceptions on foreign types — return `NotImplemented`.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create `Money` with `amount` and `currency`, and `__eq__` that compares both.
+Verify `Money(10, "USD") == Money(10, "USD")` and `!= Money(10, "EUR")`.
+
+**Challenge exercise**
+
+Create `Transaction` (date, amount, category) with `__eq__`, `__hash__` and
+`__repr__`. Put transactions in a set and verify duplicates collapse.
+
+### K. Quick Review
+
+- `__eq__` gives value-based `==`; return `NotImplemented` for foreign types.
+- `__hash__` must agree with `__eq__` for sets/dicts to work.
+- Default equality is identity (`is`).
+- Value semantics make objects comparable, dedupable, testable.
+- Dataclasses (Notebook 05) automate this whole pattern.
+
+---
+
+## 4.7 Ordering Methods: `__lt__`, `__le__`, `__gt__`, `__ge__`
+
+### A. Learning Objectives
+
+- Implement ordering dunders so `<`, `<=`, `>`, `>=` work.
+- Use `functools.total_ordering` to avoid writing all four.
+
+### B. Theory
+
+To support sorting and comparisons, Python looks for the ordering dunders:
+
+| Operator | Method |
+|----------|--------|
+| `a < b` | `a.__lt__(b)` |
+| `a <= b` | `a.__le__(b)` |
+| `a > b` | `a.__gt__(b)` |
+| `a >= b` | `a.__ge__(b)` |
+
+You do **not** have to write all four: with `__lt__` and `__eq__` you can decorate
+the class with `@functools.total_ordering`, and Python derives the rest.
+
+### E. Beginner Example
+
+## CELL: code
+
+class Person:
+    def __init__(self, name, age):
+        self.name = name
+        self.age = age
+
+    def __lt__(self, other):
+        if not isinstance(other, Person):
+            return NotImplemented
+        return self.age < other.age
+
+    def __eq__(self, other):
+        if not isinstance(other, Person):
+            return NotImplemented
+        return self.age == other.age
+
+    def __repr__(self):
+        return f"Person({self.name!r}, {self.age})"
+
+
+people = [Person("Bilal", 22), Person("Ayesha", 20), Person("Chloe", 21)]
+
+# sorted() uses __lt__
+for person in sorted(people):
+    print(person)
+
+print("Ayesha < Bilal:", people[1] < people[0])   # 20 < 22
+
+## CELL: md
+
+**Explanation.** `sorted()` needs only `__lt__` to order the list. The `__eq__`
+lets `==` work too. With these two dunders, all standard ordering behaviour —
+`min`, `max`, `sorted` — comes alive.
+
+### F. Intermediate Example — sorting models by score
+
+## CELL: code
+
+class ModelRun:
+    """One experiment run; sorts by accuracy (descending order desired)."""
+
+    def __init__(self, name, accuracy):
+        self.name = name
+        self.accuracy = accuracy
+
+    def __lt__(self, other):
+        if not isinstance(other, ModelRun):
+            return NotImplemented
+        return self.accuracy < other.accuracy
+
+    def __eq__(self, other):
+        if not isinstance(other, ModelRun):
+            return NotImplemented
+        return self.accuracy == other.accuracy
+
+    def __repr__(self):
+        return f"{self.name}: {self.accuracy:.3f}"
+
+
+runs = [
+    ModelRun("random_forest", 0.93),
+    ModelRun("logistic", 0.87),
+    ModelRun("svm", 0.91),
+    ModelRun("baseline", 0.80),
+]
+
+# Ascending by accuracy via __lt__
+print("Best first:", sorted(runs, reverse=True))
+
+# min/max also use the ordering protocol
+print("Best run  :", max(runs))
+print("Worst run :", min(runs))
+
+## CELL: md
+
+**Explanation.** The comparison protocol defines a total order on accuracy, so
+`min`, `max` and `sorted` all work. The meaning of "less than" is up to you — here
+it is accuracy. Sorting a list of experiments is a routine Data Science task, and
+dunders make it one line.
+
+### G. Expert Example — total_ordering keeps it DRY
+
+## CELL: code
+
+from functools import total_ordering
+
+
+@total_ordering
+class Student:
+    """Students order by GPA; ties broken by name."""
+
+    def __init__(self, name: str, gpa: float) -> None:
+        self.name = name
+        self.gpa = gpa
+
+    def __eq__(self, other) -> bool:
+        if not isinstance(other, Student):
+            return NotImplemented
+        return (self.gpa, self.name) == (other.gpa, other.name)
+
+    def __lt__(self, other) -> bool:
+        if not isinstance(other, Student):
+            return NotImplemented
+        return (self.gpa, self.name) < (other.gpa, other.name)
+
+    def __repr__(self) -> str:
+        return f"Student({self.name!r}, gpa={self.gpa})"
+
+
+students = [
+    Student("Ayesha", 3.8),
+    Student("Bilal", 3.2),
+    Student("Chloe", 3.8),   # same GPA as Ayesha -> name breaks the tie
+]
+
+# Only __eq__ and __lt__ were written; <=, >, >= are derived.
+print("Ayesha >= Chloe:", students[0] >= students[2])   # True (tie, name)
+print("Bilal <= Ayesha:", students[1] <= students[0])   # True
+print("Sorted:", [s.name for s in sorted(students)])
+
+## CELL: md
+
+**Explanation.** `@total_ordering` derives `<=`, `>`, `>=` from the two methods you
+write. Comparing a tuple `(gpa, name)` gives a natural tie-breaker. This keeps the
+class short and the ordering unambiguous.
+
+### I. Common Mistakes
+
+- ❌ Implementing all four ordering dunders when `total_ordering` would do.
+- ❌ Comparing different types and returning `False` instead of `NotImplemented`.
+- ❌ Ordering on a field that can change after insertion into a sorted structure.
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create `Movie` with `title` and `rating`; implement `__lt__` (rating) and `__eq__`
+and sort a list of movies from worst to best.
+
+**Challenge exercise**
+
+Create `Task` (name, priority int, deadline str) with `total_ordering` ordering by
+`(priority, deadline)`. Sort a mixed list and print the execution order.
+
+### K. Quick Review
+
+- `__lt__` is the minimum for `sorted`, `min`, `max`.
+- `@total_ordering` derives the other three comparisons from `__lt__` + `__eq__`.
+- You define what "less than" means for your class.
+- Return `NotImplemented` for foreign types.
+- Tie-breakers via tuples keep ordering deterministic.
+
+---
+
+## 4.8 Operator Overloading
+
+### A. Learning Objectives
+
+- Overload arithmetic operators (`+`, `-`, `*`, `/`) with dunder methods.
+- Explain reflected operations (`__radd__`) and in-place ops (`__iadd__`).
+
+### B. Theory
+
+**Operator overloading** lets your objects use arithmetic operators. Python maps
+each operator to a dunder:
+
+| Expression | Method |
+|------------|--------|
+| `a + b` | `a.__add__(b)` |
+| `a - b` | `a.__sub__(b)` |
+| `a * b` | `a.__mul__(b)` |
+| `a / b` | `a.__truediv__(b)` |
+| `b + a` (when `a.__add__` fails) | `a.__radd__(b)` |
+| `a += b` | `a.__iadd__(b)` (falls back to `__add__`) |
+
+Return `NotImplemented` when you do not know how to handle the other operand.
+
+### E. Beginner Example
+
+## CELL: code
+
+class Point:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+    def __add__(self, other):
+        if not isinstance(other, Point):
+            return NotImplemented
+        return Point(self.x + other.x, self.y + other.y)
+
+    def __mul__(self, scalar):
+        if not isinstance(scalar, (int, float)):
+            return NotImplemented
+        return Point(self.x * scalar, self.y * scalar)
+
+    def __repr__(self):
+        return f"Point({self.x}, {self.y})"
+
+
+p1 = Point(1, 2)
+p2 = Point(3, 4)
+
+print("p1 + p2:", p1 + p2)      # Point(4, 6)
+print("p1 * 3:", p1 * 3)        # Point(3, 6)
+
+try:
+    p1 + 5                       # NotImplemented -> TypeError
+    print("p1 + 5: worked?!")
+except TypeError:
+    print("p1 + 5 -> TypeError (NotImplemented for int operand)")
+
+## CELL: md
+
+**Explanation.** `+` and `*` now mean something natural for points: vector addition
+and scalar multiplication. Each method guards its operand type and returns
+`NotImplemented` otherwise, so `p1 + 5` fails with a normal `TypeError` instead of
+a confusing result.
+
+### F. Intermediate Example — a vector that supports the whole family
+
+## CELL: code
+
+class Vector:
+    """A small numeric vector supporting +, -, scalar *, ==, and str."""
+
+    def __init__(self, *components):
+        self.components = tuple(float(c) for c in components)
+
+    def __add__(self, other):
+        if not isinstance(other, Vector) or len(self.components) != len(other.components):
+            return NotImplemented
+        return Vector(*(a + b for a, b in zip(self.components, other.components)))
+
+    def __sub__(self, other):
+        if not isinstance(other, Vector) or len(self.components) != len(other.components):
+            return NotImplemented
+        return Vector(*(a - b for a, b in zip(self.components, other.components)))
+
+    def __mul__(self, scalar):
+        if not isinstance(scalar, (int, float)):
+            return NotImplemented
+        return Vector(*(c * scalar for c in self.components))
+
+    def __rmul__(self, scalar):
+        """Handles scalar * vector (scalar on the left)."""
+        return self.__mul__(scalar)
+
+    def __eq__(self, other):
+        if not isinstance(other, Vector):
+            return NotImplemented
+        return self.components == other.components
+
+    def __repr__(self):
+        return f"Vector{self.components}"
+
+
+v = Vector(1, 2, 3)
+w = Vector(4, 5, 6)
+
+print("v + w:", v + w)
+print("w - v:", w - v)
+print("2 * v:", 2 * v)     # uses __rmul__
+print("v * 2:", v * 2)     # uses __mul__
+
+## CELL: md
+
+**Explanation.** The reflected operator `__rmul__` makes `2 * v` work even though
+`int.__mul__(2, v)` returns `NotImplemented` — Python then tries `v.__rmul__(2)`.
+Supporting the full family (`+ - * rmul ==`) makes the class feel like a built-in.
+
+### G. Expert Example — a StatisticsVector for Data Science
+
+## CELL: code
+
+import math
+
+
+class StatsVector:
+    """A numeric vector with arithmetic AND statistical operations.
+
+    Demonstrates operator overloading applied to Data Science quantities:
+    vectors add pointwise, can be scaled, and support dot products and norms.
+    """
+
+    def __init__(self, values: list[float]) -> None:
+        self.values = [float(v) for v in values]
+
+    def __len__(self) -> int:
+        return len(self.values)
+
+    def __add__(self, other):
+        if not isinstance(other, StatsVector) or len(self) != len(other):
+            return NotImplemented
+        return StatsVector([a + b for a, b in zip(self.values, other.values)])
+
+    def __sub__(self, other):
+        if not isinstance(other, StatsVector) or len(self) != len(other):
+            return NotImplemented
+        return StatsVector([a - b for a, b in zip(self.values, other.values)])
+
+    def __mul__(self, scalar):
+        if not isinstance(scalar, (int, float)):
+            return NotImplemented
+        return StatsVector([a * scalar for a in self.values])
+
+    __rmul__ = __mul__
+
+    def dot(self, other: "StatsVector") -> float:
+        """Dot product with another vector of the same length."""
+        if len(self) != len(other):
+            raise ValueError("dot product requires equal lengths")
+        return sum(a * b for a, b in zip(self.values, other.values))
+
+    def norm(self) -> float:
+        """Euclidean length of the vector."""
+        return math.sqrt(sum(a * a for a in self.values))
+
+    def __repr__(self) -> str:
+        return f"StatsVector({self.values})"
+
+
+error = StatsVector([0.1, 0.2, -0.3])       # prediction errors
+scaled = error * 2
+print("errors * 2:", scaled)
+print("norm of errors:", round(error.norm(), 3))
+print("dot with itself:", round(error.dot(error), 3))
+
+# Pointwise arithmetic works, which is exactly what gradient math needs.
+a = StatsVector([1.0, 2.0, 3.0])
+b = StatsVector([0.5, 1.0, 1.5])
+print("a - b:", a - b)
+print("mean of (a - b):", sum((a - b).values) / len(a - b))
+
+## CELL: md
+
+**Explanation.** Arithmetic overloads turn verbose `[x - y for x, y in zip(a, b)]`
+loops into `a - b`, and `__rmul__ = __mul__` shares the implementation. Data
+Science code is full of elementwise arithmetic — overloading gives you the math
+vocabulary directly on your objects.
+
+### I. Common Mistakes
+
+- ❌ Forgetting `__radd__`/`__rmul__` for "scalar on the left".
+- ❌ Returning `False` instead of `NotImplemented` for unsupported operands.
+- ❌ Muting in-place (`__iadd__`) semantics — if you define it, match `+=` intuition.
+- ❌ Overloading operators where plain methods would be clearer (use judgement).
+
+### J. Practice Exercises
+
+**Beginner exercise**
+
+Create a `Fraction` class (numerator, denominator) with `__add__` (common
+denominator), `__eq__`, and `__str__` like `"3/4"`. Add two fractions.
+
+**Challenge exercise**
+
+Create a `Matrix` class with `__add__` (elementwise, shape-checked) and `__mul__`
+by a scalar. Include `__rmul__`. Verify `A + B` and `2 * A` on small matrices.
+
+### K. Quick Review
+
+- Operators map to dunders: `+` → `__add__`, etc.
+- `__r*__` methods handle "other on the left" (`2 * v`).
+- `NotImplemented` (not `False`) is the polite refusal.
+- `+=` falls back to `__add__` when `__iadd__` is absent.
+- Overload only where it makes code clearer.
+
+---
+
+## 🏁 End of Notebook 04 — Summary & Exercise Solutions
+
+### What you learned
+
+- Abstraction: clean interfaces hiding complex implementations.
+- Abstract classes and methods with `ABC` / `@abstractmethod`.
+- Dunder methods: `__str__`, `__repr__`, `__len__`, `__eq__`, ordering, arithmetic.
+- Operator overloading, including reflected operations.
+
+### Solutions to exercises
+
+> Try the exercises first! Solutions are here only for checking.
+
+**4.1 — Beginner: `PasswordValidator`**
+
+## CELL: code
+
+class PasswordValidator:
+    def __init__(self, min_length=8):
+        self.min_length = min_length
+
+    def validate(self, password):
+        """Return a list of failed rule names (empty = valid)."""
+        failed = []
+        if not self._has_length(password):
+            failed.append("too_short")
+        if not self._has_digit(password):
+            failed.append("no_digit")
+        if not self._has_upper(password):
+            failed.append("no_uppercase")
+        return failed
+
+    def _has_length(self, password):
+        return len(password) >= self.min_length
+
+    def _has_digit(self, password):
+        return any(ch.isdigit() for ch in password)
+
+    def _has_upper(self, password):
+        return any(ch.isupper() for ch in password)
+
+
+v = PasswordValidator()
+print(v.validate("abc123"))            # ['too_short', 'no_uppercase']
+print(v.validate("Password123"))       # []
+
+## CELL: md
+
+**4.1 — Challenge: abstract `Metric` + `RMSE`**
+
+## CELL: code
+
+import math
+from abc import ABC, abstractmethod
+
+
+class Metric(ABC):
+    @abstractmethod
+    def compute(self, y_true, y_pred):
+        ...
+
+
+class RMSE(Metric):
+    def compute(self, y_true, y_pred):
+        mse = sum((a - b) ** 2 for a, b in zip(y_true, y_pred)) / len(y_true)
+        return math.sqrt(mse)
+
+
+print(round(RMSE().compute([1, 2, 3], [2, 2, 4]), 3))   # ≈1.0
+
+## CELL: md
+
+**4.2 — Beginner: abstract `Shape`**
+
+## CELL: code
+
+from abc import ABC, abstractmethod
+
+
+class Shape(ABC):
+    @abstractmethod
+    def area(self):
+        ...
+
+
+class Square(Shape):
+    def __init__(self, side):
+        self.side = side
+
+    def area(self):
+        return self.side ** 2
+
+
+try:
+    Shape()
+except TypeError as e:
+    print("Abstract blocked:", "abstract" in str(e))
+print(Square(4).area())   # 16
+
+## CELL: md
+
+**4.2 — Challenge: abstract `FeatureExtractor`**
+
+## CELL: code
+
+from abc import ABC, abstractmethod
+
+
+class FeatureExtractor(ABC):
+    @abstractmethod
+    def fit(self, X):
+        ...
+
+    @abstractmethod
+    def transform(self, X):
+        ...
+
+    def fit_transform(self, X):
+        self.fit(X)
+        return self.transform(X)
+
+
+class LengthFeature(FeatureExtractor):
+    def fit(self, X):
+        return self
+
+    def transform(self, X):
+        return [[len(x)] for x in X]
+
+
+class HasDigitFeature(FeatureExtractor):
+    def fit(self, X):
+        return self
+
+    def transform(self, X):
+        return [[1 if any(c.isdigit() for c in x) else 0] for x in X]
+
+
+texts = ["hello", "abc123", "42"]
+print(LengthFeature().fit_transform(texts))      # [[5], [6], [2]]
+print(HasDigitFeature().fit_transform(texts))    # [[0], [1], [1]]
+
+## CELL: md
+
+**4.3 — Beginner: `Playlist` with `__str__`/`__len__`**
+
+## CELL: code
+
+class Playlist:
+    def __init__(self, title):
+        self.title = title
+        self.songs = []
+
+    def add(self, song):
+        self.songs.append(song)
+
+    def __len__(self):
+        return len(self.songs)
+
+    def __str__(self):
+        return " → ".join(self.songs)
+
+
+p = Playlist("Focus")
+p.add("Lo-Fi 1")
+p.add("Lo-Fi 2")
+print(str(p), "| songs:", len(p))
+
+## CELL: md
+
+**4.3 — Challenge: `Matrix` container behaviour**
+
+## CELL: code
+
+class Matrix:
+    def __init__(self, rows):
+        self.rows = [list(r) for r in rows]
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __getitem__(self, index):
+        return self.rows[index]
+
+    def __str__(self):
+        return "\n".join(" ".join(str(v) for v in row) for row in self.rows)
+
+
+m = Matrix([[1, 2], [3, 4]])
+print("rows:", len(m), "| row 0:", m[0])
+print(m)
+
+## CELL: md
+
+**4.4 — Beginner: `Book` strings**
+
+## CELL: code
+
+class Book:
+    def __init__(self, title, author, pages):
+        self.title = title
+        self.author = author
+        self.pages = pages
+
+    def __str__(self):
+        return f"{self.title} by {self.author}"
+
+    def __repr__(self):
+        return f"Book({self.title!r}, {self.author!r}, {self.pages})"
+
+
+b = Book("Clean Code", "Robert Martin", 464)
+print(str(b))
+print(repr(b))
+
+## CELL: md
+
+**4.4 — Challenge: `DatasetSummary`**
+
+## CELL: code
+
+class DatasetSummary:
+    def __init__(self, columns, rows):
+        self.columns = list(columns)
+        self.rows = rows
+
+    def __repr__(self):
+        return f"DatasetSummary(columns={self.columns!r}, rows={self.rows})"
+
+    def __str__(self):
+        return f"columns: {', '.join(self.columns)}\nrows: {self.rows}"
+
+
+ds = DatasetSummary(["age", "gpa"], 42)
+print(repr(ds))
+print(ds)
+
+## CELL: md
+
+**4.5 — Beginner: `Deck`**
+
+## CELL: code
+
+class Deck:
+    def __init__(self, cards):
+        self.cards = list(cards)
+
+    def draw(self):
+        return self.cards.pop()
+
+    def __len__(self):
+        return len(self.cards)
+
+
+deck = Deck(["ace", "king", "queen"])
+print(len(deck))          # 3
+deck.draw()
+print(len(deck))          # 2
+
+## CELL: md
+
+**4.5 — Challenge: `Page` characters**
+
+## CELL: code
+
+class Page:
+    def __init__(self, lines):
+        self.lines = list(lines)
+
+    def __len__(self):
+        return sum(len(line) for line in self.lines)
+
+
+page = Page(["hello", "world!"])
+print(len(page))          # 11
+
+## CELL: md
+
+**4.6 — Beginner: `Money` equality**
+
+## CELL: code
+
+class Money:
+    def __init__(self, amount, currency):
+        self.amount = amount
+        self.currency = currency
+
+    def __eq__(self, other):
+        if not isinstance(other, Money):
+            return NotImplemented
+        return self.amount == other.amount and self.currency == other.currency
+
+    def __repr__(self):
+        return f"Money({self.amount}, {self.currency!r})"
+
+
+print(Money(10, "USD") == Money(10, "USD"))   # True
+print(Money(10, "USD") == Money(10, "EUR"))   # False
+
+## CELL: md
+
+**4.6 — Challenge: `Transaction` in a set**
+
+## CELL: code
+
+class Transaction:
+    def __init__(self, date, amount, category):
+        self.date = date
+        self.amount = amount
+        self.category = category
+
+    def __eq__(self, other):
+        if not isinstance(other, Transaction):
+            return NotImplemented
+        return (self.date, self.amount, self.category) == (other.date, other.amount, other.category)
+
+    def __hash__(self):
+        return hash((self.date, self.amount, self.category))
+
+    def __repr__(self):
+        return f"Transaction({self.date!r}, {self.amount}, {self.category!r})"
+
+
+t1 = Transaction("2026-08-01", 25.0, "food")
+t2 = Transaction("2026-08-01", 25.0, "food")
+t3 = Transaction("2026-08-02", 25.0, "food")
+print(len({t1, t2, t3}))   # 2: t1 and t2 collapse
+
+## CELL: md
+
+**4.7 — Beginner: `Movie` sorting**
+
+## CELL: code
+
+class Movie:
+    def __init__(self, title, rating):
+        self.title = title
+        self.rating = rating
+
+    def __lt__(self, other):
+        if not isinstance(other, Movie):
+            return NotImplemented
+        return self.rating < other.rating
+
+    def __eq__(self, other):
+        if not isinstance(other, Movie):
+            return NotImplemented
+        return self.rating == other.rating
+
+    def __repr__(self):
+        return f"{self.title} ({self.rating})"
+
+
+movies = [Movie("C", 7.0), Movie("A", 9.0), Movie("B", 8.0)]
+print([m.title for m in sorted(movies)])          # ['C', 'B', 'A']
+print([m.title for m in sorted(movies, reverse=True)])  # ['A', 'B', 'C']
+
+## CELL: md
+
+**4.7 — Challenge: `Task` with total_ordering**
+
+## CELL: code
+
+from functools import total_ordering
+
+
+@total_ordering
+class Task:
+    def __init__(self, name, priority, deadline):
+        self.name = name
+        self.priority = priority
+        self.deadline = deadline
+
+    def __eq__(self, other):
+        if not isinstance(other, Task):
+            return NotImplemented
+        return (self.priority, self.deadline) == (other.priority, other.deadline)
+
+    def __lt__(self, other):
+        if not isinstance(other, Task):
+            return NotImplemented
+        return (self.priority, self.deadline) < (other.priority, other.deadline)
+
+    def __repr__(self):
+        return f"{self.name}(p{self.priority}, {self.deadline})"
+
+
+tasks = [Task("report", 2, "08-20"), Task("analysis", 1, "08-25"), Task("meeting", 1, "08-18")]
+print([t.name for t in sorted(tasks)])   # meeting, analysis, report
+
+## CELL: md
+
+**4.8 — Beginner: `Fraction` addition**
+
+## CELL: code
+
+class Fraction:
+    def __init__(self, numerator, denominator):
+        if denominator == 0:
+            raise ValueError("denominator cannot be zero")
+        self.numerator = numerator
+        self.denominator = denominator
+
+    def __add__(self, other):
+        if not isinstance(other, Fraction):
+            return NotImplemented
+        num = self.numerator * other.denominator + other.numerator * self.denominator
+        den = self.denominator * other.denominator
+        return Fraction(num, den)
+
+    def __eq__(self, other):
+        if not isinstance(other, Fraction):
+            return NotImplemented
+        return self.numerator * other.denominator == other.numerator * self.denominator
+
+    def __str__(self):
+        return f"{self.numerator}/{self.denominator}"
+
+
+print(Fraction(1, 2) + Fraction(1, 3))   # 5/6
+print(Fraction(1, 2) == Fraction(2, 4))  # True
+
+## CELL: md
+
+**4.8 — Challenge: `Matrix` arithmetic**
+
+## CELL: code
+
+class Matrix:
+    def __init__(self, rows):
+        self.rows = [list(r) for r in rows]
+
+    def _shape(self):
+        return (len(self.rows), len(self.rows[0]) if self.rows else 0)
+
+    def __add__(self, other):
+        if not isinstance(other, Matrix) or self._shape() != other._shape():
+            return NotImplemented
+        return Matrix([[a + b for a, b in zip(ra, rb)]
+                       for ra, rb in zip(self.rows, other.rows)])
+
+    def __mul__(self, scalar):
+        if not isinstance(scalar, (int, float)):
+            return NotImplemented
+        return Matrix([[v * scalar for v in row] for row in self.rows])
+
+    __rmul__ = __mul__
+
+    def __repr__(self):
+        return f"Matrix({self.rows})"
+
+
+A = Matrix([[1, 2], [3, 4]])
+B = Matrix([[5, 6], [7, 8]])
+print(A + B)          # [[6, 8], [10, 12]]
+print(2 * A)          # [[2, 4], [6, 8]]
+
+## CELL: md
+
+---
+
+### ▶️ Next notebook
+
+Continue with **[05 — Composition, Dataclasses & Design](05_Composition_Dataclasses_and_Design.ipynb)**:
+object relationships (composition/aggregation/association), `@dataclass`, type hints
+and class design principles.
+
+Back to the [course README](../README.md).
